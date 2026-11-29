@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { AutEachTimeComponent } from './aut-each-time.component';
 
@@ -7,10 +8,7 @@ describe('AutEachTimeComponent', () => {
   let fixture: ComponentFixture<AutEachTimeComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ AutEachTimeComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

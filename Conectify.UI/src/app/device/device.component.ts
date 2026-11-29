@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, ViewChild, AfterViewInit, OnChanges, SimpleChanges, Input } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, AfterViewInit, OnChanges, SimpleChanges, Input, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, RedirectCommand, Router } from '@angular/router';
 import { BEFetcherService } from '../befetcher.service';
 import { Device } from 'src/models/thing';
@@ -9,9 +9,11 @@ import { MatListOption, MatSelectionListChange } from '@angular/material/list';
 import { FormControl } from '@angular/forms';
 
 @Component({
-  selector: 'app-device',
-  templateUrl: './device.component.html',
-  styleUrls: ['./device.component.css']
+    selector: 'app-device',
+    templateUrl: './device.component.html',
+    styleUrls: ['./device.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class DeviceComponent implements OnInit {
 

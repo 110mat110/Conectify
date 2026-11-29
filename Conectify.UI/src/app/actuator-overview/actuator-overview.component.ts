@@ -1,12 +1,14 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { BEFetcherService } from '../befetcher.service';
 import { MessagesService } from '../messages.service';
 import { UiActuator } from 'src/models/UiActuator';
 
 @Component({
-  selector: 'app-actuator-overview',
-  templateUrl: './actuator-overview.component.html',
-  styleUrls: ['./actuator-overview.component.css']
+    selector: 'app-actuator-overview',
+    templateUrl: './actuator-overview.component.html',
+    styleUrls: ['./actuator-overview.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class ActuatorOverviewComponent implements OnInit {
   public actuatorIds: {id: string, visible: boolean, preloaded?: UiActuator}[] = [];

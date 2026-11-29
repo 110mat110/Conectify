@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, EventEmitter, Input, Output, QueryList, ViewChildren } from '@angular/core';
+import { AfterViewInit, Component, EventEmitter, Input, Output, QueryList, ViewChildren, ChangeDetectionStrategy } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { FunctionModel } from 'src/models/Automatization/FunctionModel';
@@ -11,9 +11,11 @@ import { RuleProviderService } from '../rule-provider.service';
  * from a rule to a function is an ordinary connection to the rule that sits behind the port.
  */
 @Component({
-  selector: 'app-automatization-function',
-  templateUrl: './automatization-function.component.html',
-  styleUrls: ['./automatization-function.component.css']
+    selector: 'app-automatization-function',
+    templateUrl: './automatization-function.component.html',
+    styleUrls: ['./automatization-function.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutomatizationFunctionComponent implements AfterViewInit {
 

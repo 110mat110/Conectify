@@ -2,6 +2,8 @@
 <input type="time" step="1" id="timeInput" [(ngModel)]="timeset" name="selectedTime" (ngModelChange)="onSelectedTimeChange($event)">
 
 <div>
-    <button class="dayButton" *ngFor="let day of days" (click)="toggleColor(day)" [style.color]="getColor(day)">{{ day }}</button>
+  @for (day of days; track day) {
+    <button class="dayButton" (click)="toggleColor(day)" [style.color]="getColor(day)">{{ day }}</button>
+  }
 </div>
-  
+

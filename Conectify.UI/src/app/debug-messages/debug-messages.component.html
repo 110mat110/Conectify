@@ -1,4 +1,8 @@
-<div *ngIf="messanger.allMessages.length">
-<button (click)="messanger.clear()">Clear</button>
-<div *ngFor="let message of messanger.allMessages">{{message}}</div>
-</div>
+@if (messanger.allMessages.length) {
+  <div>
+    <button (click)="messanger.clear()">Clear</button>
+    @for (message of messanger.allMessages; track message) {
+      <div>{{message}}</div>
+    }
+  </div>
+}

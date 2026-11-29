@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { SelectInputSensorOverlayComponent } from './select-input-sensor-overlay.component';
 
@@ -7,10 +8,7 @@ describe('SelectInputSensorOverlayComponent', () => {
   let fixture: ComponentFixture<SelectInputSensorOverlayComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ SelectInputSensorOverlayComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

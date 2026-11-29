@@ -1,10 +1,12 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { DecisionRule } from 'src/models/Automatization/DecisionRule';
 
 @Component({
-  selector: 'app-aut-decision',
-  templateUrl: './aut-decision.component.html',
-  styleUrls: ['./aut-decision.component.css']
+    selector: 'app-aut-decision',
+    templateUrl: './aut-decision.component.html',
+    styleUrls: ['./aut-decision.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutDecisionComponent implements OnInit {
 

@@ -129,7 +129,7 @@ html, body {
 }
 
 .mat-mdc-dialog-container {
-  --mdc-dialog-container-color: var(--color-bg-card);
+  --mat-dialog-container-color: var(--color-bg-card);
 }
 
 /* Material drawer/sidenav */
@@ -213,4 +213,310 @@ input[type=number] {
   padding: 12px;
   width: 100%;
   box-sizing: border-box;
+}
+
+/* ===== Compact map pins (map dashboard) =====
+   A pin is the smallest form of a sensor / actuator cube: a chip with an icon and the value.
+   Its border lights up in --pin-accent when the device is on (actuators) or when a threshold
+   matches (sensors). Anything that does not fit the chip lives in the radial menu around it. */
+.pin {
+  --pin-accent: var(--color-accent);
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pin-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: 15px;
+  background-color: rgba(18, 18, 18, 0.88);
+  backdrop-filter: blur(4px);
+  border: 1.5px solid var(--color-border);
+  color: var(--color-text-primary);
+  font: 600 12px/1 Roboto, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  transition: transform var(--transition-fast), box-shadow var(--transition-normal), border-color var(--transition-normal);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.pin-face:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-border-hover);
+}
+
+.pin-face.lit {
+  border-color: var(--pin-accent);
+  box-shadow: 0 0 10px var(--pin-accent), inset 0 0 6px -2px var(--pin-accent);
+}
+
+.pin-face.round {
+  width: 30px;
+  padding: 0;
+}
+
+.pin-face mat-icon {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.pin-face.lit mat-icon {
+  color: var(--pin-accent);
+}
+
+.pin-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.pin-unit {
+  font-weight: 400;
+  color: var(--color-text-secondary);
+  margin-left: 1px;
+}
+
+.pin-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border-hover);
+}
+
+/* Small satellite that opens the radial menu of a pin whose main click toggles */
+.pin-knob {
+  position: absolute;
+  right: -7px;
+  bottom: -5px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-accent-border);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.pin-knob:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.pin-knob mat-icon {
+  font-size: 12px;
+  width: 12px;
+  height: 12px;
+}
+
+/* Name under the pin, only while arranging the map */
+.pin-caption {
+  margin-top: 2px;
+  max-width: 110px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(10, 10, 10, 0.75);
+  color: var(--color-text-secondary);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* Radial menu: items sit on a ring around the pin, each at angle --a. */
+.radial-menu {
+  --radial-r: 52px;
+  position: absolute;
+  left: 50%;
+  top: 15px;
+  width: 0;
+  height: 0;
+  z-index: 100;
+}
+
+.radial-ring {
+  position: absolute;
+  left: calc(-1 * var(--radial-r) - 24px);
+  top: calc(-1 * var(--radial-r) - 24px);
+  width: calc(2 * var(--radial-r) + 48px);
+  height: calc(2 * var(--radial-r) + 48px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(10, 10, 10, 0) 28%, rgba(10, 10, 10, 0.72) 30%);
+  border: 1px solid var(--color-accent-border);
+  box-shadow: var(--shadow-elevated);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+  animation: radial-fade 0.15s ease-out both;
+}
+
+.radial-item {
+  position: absolute;
+  left: -17px;
+  top: -17px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-accent-border);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font: 600 11px/1 Roboto, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  transform: rotate(calc(var(--a) * 1deg)) translate(var(--radial-r)) rotate(calc(var(--a) * -1deg));
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+  animation: radial-pop 0.18s ease-out both;
+}
+
+.radial-item:hover:not(:disabled) {
+  background-color: var(--color-accent-hover);
+  border-color: var(--color-accent);
+}
+
+.radial-item.active {
+  border-color: var(--color-success);
+  box-shadow: 0 0 8px rgba(56, 176, 0, 0.45);
+}
+
+.radial-item.danger {
+  border-color: var(--color-danger);
+}
+
+.radial-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.radial-item mat-icon {
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+}
+
+/* A colour swatch / colour picker as a ring item */
+.radial-item.swatch {
+  border-width: 2px;
+}
+
+.radial-item input[type=color] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Text, sliders and inputs that do not fit a round button - a small card above the ring */
+.radial-panel {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--radial-r) + 30px);
+  transform: translateX(-50%);
+  min-width: 140px;
+  max-width: 220px;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-elevated);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  text-align: left;
+  animation: radial-fade 0.15s ease-out both;
+}
+
+.radial-panel-title {
+  font-weight: 500;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.radial-panel-text {
+  margin-top: 4px;
+  color: var(--color-info);
+  overflow-wrap: anywhere;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.radial-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+  color: var(--color-text-secondary);
+}
+
+.radial-row b {
+  color: var(--color-text-primary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.radial-panel label {
+  display: block;
+  margin-top: 6px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.radial-panel input[type=range] {
+  width: 100%;
+  margin: 2px 0;
+  accent-color: var(--color-accent);
+}
+
+.radial-panel input[type=text],
+.radial-panel input[type=number] {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-input);
+  color: var(--color-text-primary);
+  font-size: 12px;
+}
+
+.radial-panel .radial-send {
+  margin-top: 6px;
+  width: 100%;
+  height: 26px;
+  border: none;
+  border-bottom: 2px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@keyframes radial-pop {
+  from { opacity: 0; scale: 0.3; }
+  to { opacity: 1; scale: 1; }
+}
+
+@keyframes radial-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }

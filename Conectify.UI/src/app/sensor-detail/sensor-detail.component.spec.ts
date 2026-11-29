@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { SensorDetailComponent } from './sensor-detail.component';
 
@@ -7,10 +8,7 @@ describe('SensorDetailComponent', () => {
   let fixture: ComponentFixture<SensorDetailComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ SensorDetailComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed({ dialogData: { thresholds: [] } });
   });
 
   beforeEach(() => {

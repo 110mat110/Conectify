@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { AutomatizationComponentComponent } from './automatization-component.component';
 
@@ -7,10 +8,7 @@ describe('AutomatizationComponentComponent', () => {
   let fixture: ComponentFixture<AutomatizationComponentComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ AutomatizationComponentComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

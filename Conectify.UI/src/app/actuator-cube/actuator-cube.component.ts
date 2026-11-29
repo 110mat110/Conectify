@@ -1,5 +1,5 @@
 import { Overlay } from '@angular/cdk/overlay';
-import { Component, Input, OnInit, Output, ViewContainerRef, EventEmitter } from '@angular/core';
+import { Component, ElementRef, Input, NgZone, OnDestroy, OnInit, Renderer2, ViewContainerRef, ChangeDetectionStrategy } from '@angular/core';
 import { Actuator } from 'src/models/actuator';
 import { IOType } from 'src/models/IOType';
 import { Metadata } from 'src/models/metadata';
@@ -12,17 +12,24 @@ import { OutputCreatorService } from '../output-creator.service';
 import { WebsocketService } from '../websocket.service';
 import { DashboardParams } from 'src/models/Dashboard/DashboardParams';
 import { Router } from '@angular/router';
+import { Subscription } from 'rxjs';
+import { PinMenu } from '../map-pin/pin-menu';
+import { MetadataIconService } from '../metadata-icon.service';
 
 
 @Component({
-  selector: 'app-actuator-cube',
-  templateUrl: './actuator-cube.component.html',
-  styleUrls: ['./actuator-cube.component.css']
+    selector: 'app-actuator-cube',
+    templateUrl: './actuator-cube.component.html',
+    styleUrls: ['./actuator-cube.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
-export class ActuatorCubeComponent implements OnInit {
+export class ActuatorCubeComponent implements OnInit, OnDestroy {
 
   @Input() actuatorId?: {id: string, visible: boolean, preloaded?: UiActuator};
   @Input() params?: DashboardParams;
+  // Compact form for the map dashboard: a toggle chip, the rest in a radial menu.
+  @Input() compact = false;
   public actuator?: Actuator;
   public device?: Device;
   public latestVal?: UiValue;
@@ -42,10 +49,34 @@ export class ActuatorCubeComponent implements OnInit {
   coverDownSensorId?: string;
   coverDownVal?: UiValue;
 
-  constructor(public messenger: MessagesService, private websocketService: WebsocketService, private be: BEFetcherService, public overlay: Overlay, public viewContainerRef: ViewContainerRef, private output: OutputCreatorService, private router: Router  ){}
+  readonly IOType = IOType;
+  readonly menu: PinMenu;
+  readonly ringAngle = PinMenu.angle;
+  readonly levels = [0.25, 0.5, 0.75];
+  readonly presetColors = ['#ffffff', '#ff3b30', '#ffbe0b', '#38b000', '#3a86ff', '#9b5de5'];
+  triggerFlash = false;
+  private wsSubscription?: Subscription;
+
+  constructor(public messenger: MessagesService, private websocketService: WebsocketService, private be: BEFetcherService, public overlay: Overlay, public viewContainerRef: ViewContainerRef, private output: OutputCreatorService, private router: Router,
+    private iconService: MetadataIconService, host: ElementRef<HTMLElement>, renderer: Renderer2, zone: NgZone) {
+    this.menu = new PinMenu(host, renderer, zone);
+  }
 
   ngOnInit(): void {
     this.refreshActualStatus();
+  }
+
+  ngOnDestroy(): void {
+    this.wsSubscription?.unsubscribe();
+    this.menu.destroy();
+  }
+
+  // Subscribes once - refreshActualStatus() runs again on every cube click.
+  private listenToWebsocket(): void {
+    if (this.wsSubscription) return;
+    this.wsSubscription = this.websocketService.receivedMessages.subscribe(msg => {
+      this.HandleIncomingValue(msg);
+    });
   }
 
   HandleIncomingValue(msg: any) : void{
@@ -104,9 +135,7 @@ export class ActuatorCubeComponent implements OnInit {
       this.setLatestVal(preloaded.latest, "preloaded");
     }
 
-    this.websocketService.receivedMessages.subscribe(msg => {
-      this.HandleIncomingValue(msg);
-    });
+    this.listenToWebsocket();
   }
 
   private initFromHttp(id: string): void {
@@ -118,9 +147,7 @@ export class ActuatorCubeComponent implements OnInit {
 
     this.be.getActuatorDetail(id).subscribe(x => {
       this.actuator = x;
-      this.websocketService.receivedMessages.subscribe(msg => {
-        this.HandleIncomingValue(msg);
-      });
+      this.listenToWebsocket();
       if (!this.latestVal) {
         this.be.getLatestSensorValue(this.actuator.sensorId).subscribe(x => this.setLatestVal(x, "latestSensorValue"));
       }
@@ -241,5 +268,114 @@ export class ActuatorCubeComponent implements OnInit {
         this.be.getLatestSensorValue(down.sensorId).subscribe(v => this.coverDownVal = v);
       });
     }
+  }
+
+  // ----- compact (map pin) -----
+
+  get isOn(): boolean {
+    return (this.latestVal?.numericValue ?? this.minValue) > this.minValue;
+  }
+
+  /** Types whose main click toggles ON/OFF; the lit border shows the state. */
+  get isToggle(): boolean {
+    return this.iotype === IOType.Binary || this.iotype === IOType.Linear || this.iotype === IOType.Color || this.iotype === IOType.CCT;
+  }
+
+  /** Toggle types with more than ON/OFF get a knob that opens the radial menu. */
+  get hasKnob(): boolean {
+    return this.iotype === IOType.Linear || this.iotype === IOType.Color || this.iotype === IOType.CCT;
+  }
+
+  get pinLit(): boolean {
+    if (this.iotype === IOType.Trigger) return this.triggerFlash;
+    if (this.iotype === IOType.Cover) return this.coverDirection !== 'stopped';
+    if (this.isToggle) return this.isOn;
+    return false;
+  }
+
+  get pinAccent(): string {
+    if (this.iotype === IOType.Color && this.latestColor) return this.latestColor;
+    if (this.iotype === IOType.Trigger) return 'var(--color-accent)';
+    return 'var(--color-success)';
+  }
+
+  get latestColor(): string | undefined {
+    const color = this.latestVal?.stringValue;
+    return color && /^#[0-9a-f]{3,8}$/i.test(color) ? color : undefined;
+  }
+
+  /** Dimmers show their level in the chip. */
+  get pinNumber(): string | null {
+    if (this.iotype !== IOType.Linear && this.iotype !== IOType.CCT) return null;
+    const value = this.latestVal?.numericValue;
+    return value == null ? null : String(Math.round(value * 10) / 10);
+  }
+
+  get pinMaterialIcon(): string {
+    switch (this.iotype) {
+      case IOType.Binary: return 'power_settings_new';
+      case IOType.Linear: return 'tungsten';
+      case IOType.Trigger: return 'touch_app';
+      case IOType.CCT: return 'wb_incandescent';
+      case IOType.Cover:
+        return this.coverDirection === 'up' ? 'arrow_upward' : this.coverDirection === 'down' ? 'arrow_downward' : 'blinds';
+      default: return 'tune';
+    }
+  }
+
+  // Resolved once per icon list - the icon service logs every lookup, so not on every change detection.
+  private pinIconFor?: UiIcon[];
+  private pinIconSrc?: string;
+  get pinIcon(): string | undefined {
+    if (this.pinIconFor !== this.icons) {
+      this.pinIconFor = this.icons;
+      this.pinIconSrc = this.icons
+        .map(icon => this.iconService.GetIconAdressForMetadata(icon.name, icon.stringValue))
+        .find(pic => !!pic);
+    }
+    return this.pinIconSrc;
+  }
+
+  get displayName(): string {
+    if (this.showName) return this.showName;
+    const name = this.actuator?.name ?? '';
+    return this.device?.name ? `${name} @ ${this.device.name}` : name;
+  }
+
+  /** Radius of the ring, grown so that many items (colour presets) do not overlap. */
+  ringRadius(items: number): string {
+    return Math.max(52, Math.ceil((items * 38) / (2 * Math.PI))) + 'px';
+  }
+
+  onPinClick(): void {
+    if (this.params?.editable || this.menu.consumeClick()) return;
+
+    if (this.isToggle) {
+      this.isOn ? this.offbuttonClick() : this.onButtonClick();
+    } else if (this.iotype === IOType.Trigger) {
+      this.triggerButtonClick();
+      this.triggerFlash = true;
+      setTimeout(() => this.triggerFlash = false, 400);
+    } else {
+      this.menu.toggle();
+    }
+  }
+
+  onKnobClick(): void {
+    if (this.params?.editable) return;
+    this.menu.toggle();
+  }
+
+  levelValue(share: number): number {
+    return Math.round(this.minValue + (this.maxValue - this.minValue) * share);
+  }
+
+  setLevel(value: number): void {
+    this.sendn(this.latestVal?.stringValue ?? this.stringvalue, value);
+  }
+
+  pinSource(): void {
+    this.menu.close();
+    this.SourceClick();
   }
 }

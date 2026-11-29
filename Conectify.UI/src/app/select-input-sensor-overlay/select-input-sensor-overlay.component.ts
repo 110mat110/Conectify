@@ -5,6 +5,7 @@ import {
   Input,
   OnInit,
   ViewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { Sensor } from 'src/models/sensor';
 import { BEFetcherService } from '../befetcher.service';
@@ -24,9 +25,11 @@ interface SensorItem {
 }
 
 @Component({
-  selector: 'app-select-input-sensor-overlay',
-  templateUrl: './select-input-sensor-overlay.component.html',
-  styleUrls: ['./select-input-sensor-overlay.component.css'],
+    selector: 'app-select-input-sensor-overlay',
+    templateUrl: './select-input-sensor-overlay.component.html',
+    styleUrls: ['./select-input-sensor-overlay.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class SelectInputSensorOverlayComponent implements OnInit {
   @Input() creatorComponent?: AutValueInputComponent;

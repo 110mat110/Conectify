@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { DebugMessagesComponent } from './debug-messages.component';
 
@@ -7,10 +8,7 @@ describe('DebugMessagesComponent', () => {
   let fixture: ComponentFixture<DebugMessagesComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ DebugMessagesComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

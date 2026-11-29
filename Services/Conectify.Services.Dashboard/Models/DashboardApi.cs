@@ -9,6 +9,9 @@ public record DashboardApi
 
     public int Type { get; set; }
 
+    /// <summary>Version of the uploaded map image (unix ms of the upload), null when the dashboard has no map.</summary>
+    public long? MapVersion { get; set; }
+
     public IEnumerable<DashboardDeviceApi> DashboardDevices { get; set; } = [];
 }
 

@@ -163,6 +163,21 @@ export class BEFetcherService {
     return this.http.put(this.adresses.addDashboardDevice(dashboardId),device, this.httpOptions).subscribe();
   }
 
+  dashboardMapUrl(dashboardId: string, version: number): string {
+    return this.adresses.dashboardMap(dashboardId) + "?v=" + version;
+  }
+
+  // Multipart upload - no JSON content type, the browser sets the boundary itself.
+  uploadDashboardMap(dashboardId: string, file: File): Observable<number> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.put<number>(this.adresses.dashboardMap(dashboardId), form);
+  }
+
+  removeDashboardMap(dashboardId: string): Observable<unknown> {
+    return this.http.delete(this.adresses.dashboardMap(dashboardId));
+  }
+
   removeDashboardDevice(dashboardId: string, deviceid: string){
     return this.http.delete(this.adresses.removeDashboardDevice(dashboardId, deviceid)).subscribe();
   }

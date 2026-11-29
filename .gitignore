@@ -408,3 +408,4 @@ keystore.properties
 # they must not swallow Android build-variant source sets.
 !Conectify.Android/**/src/[Dd]ebug/
 !Conectify.Android/**/src/[Rr]elease/
+/Conectify.UI/.angular/

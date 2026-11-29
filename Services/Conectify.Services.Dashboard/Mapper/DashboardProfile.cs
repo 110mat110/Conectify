@@ -38,7 +38,7 @@ public class DashboardProfile : IMappingProfile
                 Name = x.Name,
                 Type = (int)x.Type,
             },
-            nameof(DashboardApi.DashboardDevices));
+            nameof(DashboardApi.DashboardDevices), nameof(DashboardApi.MapVersion));
 
         configuration.CreateMap<DashboardDevice, DashboardDeviceApi>(x => new DashboardDeviceApi
         {

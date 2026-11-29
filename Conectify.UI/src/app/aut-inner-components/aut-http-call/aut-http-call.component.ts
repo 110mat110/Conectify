@@ -1,10 +1,12 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { HttpCallRule } from 'src/models/Automatization/HttpCallRule';
 
 @Component({
-  selector: 'app-aut-http-call',
-  templateUrl: './aut-http-call.component.html',
-  styleUrl: './aut-http-call.component.css'
+    selector: 'app-aut-http-call',
+    templateUrl: './aut-http-call.component.html',
+    styleUrl: './aut-http-call.component.css',
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutHttpCallComponent {
   @Input() Rule?: HttpCallRule;

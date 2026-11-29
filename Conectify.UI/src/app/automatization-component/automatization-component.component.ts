@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, EventEmitter, Input, OnInit, Output, QueryList, ViewChildren } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, EventEmitter, Input, OnInit, Output, QueryList, ViewChildren, ChangeDetectionStrategy } from '@angular/core';
 import { AutomatizationBase, InputApiModel, OutputApiModel } from 'src/models/automatizationComponent';
 import { AutomatizationComponent } from '../automatization/automatization.component';
 import { BefetchAutomatizationService } from '../befetch-automatization.service';
@@ -10,9 +10,11 @@ import { MatButton } from '@angular/material/button';
 import { FunctionModel } from 'src/models/Automatization/FunctionModel';
 
 @Component({
-  selector: 'app-automatization-component',
-  templateUrl: './automatization-component.component.html',
-  styleUrls: ['./automatization-component.component.css']
+    selector: 'app-automatization-component',
+    templateUrl: './automatization-component.component.html',
+    styleUrls: ['./automatization-component.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutomatizationComponentComponent implements OnInit, AfterViewInit {
 

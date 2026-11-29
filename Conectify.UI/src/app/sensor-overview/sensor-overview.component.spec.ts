@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { SensorOverviewComponent } from './sensor-overview.component';
 
@@ -7,10 +8,7 @@ describe('SensorOverviewComponent', () => {
   let fixture: ComponentFixture<SensorOverviewComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ SensorOverviewComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

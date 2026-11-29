@@ -32,6 +32,8 @@ public class ConectifyDb(DbContextOptions<ConectifyDb> options) : DbContext(opti
 
     public DbSet<DashboardDevice> DashboardsDevice { get; set; }
 
+    public DbSet<DashboardMap> DashboardMaps { get; set; }
+
     //Automatic updated
     public DbSet<DeviceVersion> DeviceVersions { get; set; }
     public DbSet<Software> Softwares { get; set; }
@@ -75,6 +77,18 @@ public class ConectifyDb(DbContextOptions<ConectifyDb> options) : DbContext(opti
             .HasOne(bc => bc.Subscriber)
             .WithMany(b => b.Preferences)
             .HasForeignKey(bc => bc.SubscriberId);
+
+        modelBuilder.Entity<DashboardMap>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.DashboardId).IsUnique();
+            e.Property(x => x.ContentType).IsRequired();
+            e.Property(x => x.Data).IsRequired();
+            e.HasOne<Dashboard>()
+                .WithOne()
+                .HasForeignKey<DashboardMap>(x => x.DashboardId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
         modelBuilder.Entity<AndroidWidgetItem>(e =>
         {

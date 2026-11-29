@@ -1,4 +1,4 @@
-import { Component, inject, Inject, Input } from '@angular/core';
+import { Component, inject, Inject, Input, ChangeDetectionStrategy } from '@angular/core';
 import { RuleProviderService } from '../rule-provider.service';
 import { AutomatizationBase } from 'src/models/automatizationComponent';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
@@ -18,9 +18,11 @@ import { PortRule } from 'src/models/Automatization/PortRule';
 
 
 @Component({
-  selector: 'app-automatization-edit',
-  templateUrl: './automatization-edit.component.html',
-  styleUrl: './automatization-edit.component.css'
+    selector: 'app-automatization-edit',
+    templateUrl: './automatization-edit.component.html',
+    styleUrl: './automatization-edit.component.css',
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutomatizationEditComponent {
   @Input() rule?: AutomatizationBase;

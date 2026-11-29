@@ -17,7 +17,7 @@ namespace Conectify.Database.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.15")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -136,6 +136,34 @@ namespace Conectify.Database.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("DashboardsDevice");
+                });
+
+            modelBuilder.Entity("Conectify.Database.Models.Dashboard.DashboardMap", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("DashboardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<long>("UploadedAt")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DashboardId")
+                        .IsUnique();
+
+                    b.ToTable("DashboardMaps");
                 });
 
             modelBuilder.Entity("Conectify.Database.Models.Dashboard.User", b =>
@@ -556,6 +584,15 @@ namespace Conectify.Database.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Conectify.Database.Models.Dashboard.DashboardMap", b =>
+                {
+                    b.HasOne("Conectify.Database.Models.Dashboard.Dashboard", null)
+                        .WithOne()
+                        .HasForeignKey("Conectify.Database.Models.Dashboard.DashboardMap", "DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Conectify.Database.Models.MetadataConnector<Conectify.Database.Models.Actuator>", b =>

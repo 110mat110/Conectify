@@ -1,11 +1,13 @@
-import { Component, Input, OnChanges, OnInit } from '@angular/core';
+import { Component, Input, OnChanges, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { MessagesService } from '../messages.service';
 import { MetadataIconService } from '../metadata-icon.service';
 
 @Component({
-  selector: 'app-metadata-icons',
-  templateUrl: './metadata-icons.component.html',
-  styleUrls: ['./metadata-icons.component.css']
+    selector: 'app-metadata-icons',
+    templateUrl: './metadata-icons.component.html',
+    styleUrls: ['./metadata-icons.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class MetadataIconsComponent implements OnChanges {
 

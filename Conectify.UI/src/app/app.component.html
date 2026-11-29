@@ -4,22 +4,26 @@
   <h1> Conectify </h1>
 
   <div style="width: 20px;"></div>
-  <div fxHide.lt-md>
-  <span class="buttonBar" >
-    <button *ngIf="showDasboard" class="navbar-button" routerLink="/dashboard" routerLinkActive="active">Dashboard</button>
-    <button class="navbar-button" routerLink="/sensors" routerLinkActive="active">Sensors</button>
-    <button class="navbar-button" routerLink="/actuators" routerLinkActive="active">Devices</button>
-    <button class="navbar-button" routerLink="/automatization" routerLinkActive="active">Automatization</button>
-    <button class="navbar-button" routerLink="/metadata" routerLinkActive="active">Metadata</button>
-    <button class="navbar-button" routerLink="/device/-1" routerLinkActive="active">Things</button>
-    <button class="navbar-button" routerLink="/apps" routerLinkActive="active">Apps</button>
-  </span>
-</div>
-  <button mat-icon-button [matMenuTriggerFor]="menu" aria-label="Menu" fxHide.gt-sm>
+  <div class="hide-lt-md">
+    <span class="buttonBar" >
+      @if (showDasboard) {
+        <button class="navbar-button" routerLink="/dashboard" routerLinkActive="active">Dashboard</button>
+      }
+      <button class="navbar-button" routerLink="/sensors" routerLinkActive="active">Sensors</button>
+      <button class="navbar-button" routerLink="/actuators" routerLinkActive="active">Devices</button>
+      <button class="navbar-button" routerLink="/automatization" routerLinkActive="active">Automatization</button>
+      <button class="navbar-button" routerLink="/metadata" routerLinkActive="active">Metadata</button>
+      <button class="navbar-button" routerLink="/device/-1" routerLinkActive="active">Things</button>
+      <button class="navbar-button" routerLink="/apps" routerLinkActive="active">Apps</button>
+    </span>
+  </div>
+  <button mat-icon-button [matMenuTriggerFor]="menu" aria-label="Menu" class="hide-gt-sm">
     <mat-icon>menu</mat-icon>
   </button>
   <mat-menu #menu="matMenu">
-    <button *ngIf="showDasboard" class="navbar-button" routerLink="/dashboard" routerLinkActive="active">Dashboard</button>
+    @if (showDasboard) {
+      <button class="navbar-button" routerLink="/dashboard" routerLinkActive="active">Dashboard</button>
+    }
     <button class="navbar-button" routerLink="/sensors" routerLinkActive="active">Sensors</button>
     <button class="navbar-button" routerLink="/actuators" routerLinkActive="active">Devices</button>
     <button class="navbar-button" routerLink="/automatization" routerLinkActive="active">Automatization</button>
@@ -31,19 +35,20 @@
   <span class="example-spacer"></span>
   <mat-card appearance="outlined" class="login-card">
     <mat-card-content>
-      <form *ngIf="!isLoggedIn; else loggedInTemplate" (submit)="login()">
-        <mat-form-field>
-          <input matInput placeholder="Username" [(ngModel)]="username" name="username" required>
-        </mat-form-field>
-        <button mat-raised-button color="primary" type="submit">Login</button>
-      </form>
-
-      <ng-template #loggedInTemplate>
+      @if (!isLoggedIn) {
+        <form (submit)="login()">
+          <mat-form-field>
+            <input matInput placeholder="Username" [(ngModel)]="username" name="username" required>
+          </mat-form-field>
+          <button mat-raised-button color="primary" type="submit">Login</button>
+        </form>
+      } @else {
         <span>
-        <label fxHide.xs>Welcome, {{ username }}!&nbsp;</label>
-        <button mat-raised-button color="warn" (click)="logout()">Logout</button>
-         </span>
-      </ng-template>
+          <label class="hide-xs">Welcome, {{ username }}!&nbsp;</label>
+          <button mat-raised-button color="warn" (click)="logout()">Logout</button>
+        </span>
+      }
+
     </mat-card-content>
   </mat-card>
 </mat-toolbar>

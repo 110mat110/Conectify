@@ -1,8 +1,14 @@
-<div *ngIf="actuatorIds" class="cube-grid">
-  <ng-container *ngFor="let actuator of actuatorIds">
-    <app-actuator-cube *ngIf="actuator.visible" [actuatorId]="actuator"></app-actuator-cube>
-  </ng-container>
-</div>
-<div *ngIf="!actuatorIds" style="padding: 24px; color: var(--color-text-muted);">
-  No actuators found.
-</div>
+@if (actuatorIds) {
+  <div class="cube-grid">
+    @for (actuator of actuatorIds; track actuator) {
+      @if (actuator.visible) {
+        <app-actuator-cube [actuatorId]="actuator"></app-actuator-cube>
+      }
+    }
+  </div>
+}
+@if (!actuatorIds) {
+  <div style="padding: 24px; color: var(--color-text-muted);">
+    No actuators found.
+  </div>
+}

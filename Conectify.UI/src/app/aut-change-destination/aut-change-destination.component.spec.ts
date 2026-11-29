@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { AutChangeDestinationComponent } from './aut-change-destination.component';
 
@@ -7,10 +8,7 @@ describe('AutChangeDestinationComponent', () => {
   let fixture: ComponentFixture<AutChangeDestinationComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ AutChangeDestinationComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

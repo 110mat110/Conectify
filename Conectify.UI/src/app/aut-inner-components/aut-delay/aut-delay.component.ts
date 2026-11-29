@@ -1,12 +1,14 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { BefetchAutomatizationService } from 'src/app/befetch-automatization.service';
 import { MessagesService } from 'src/app/messages.service';
 import { DelayRule } from 'src/models/Automatization/DelayRule';
 
 @Component({
-  selector: 'app-aut-delay',
-  templateUrl: './aut-delay.component.html',
-  styleUrls: ['./aut-delay.component.css']
+    selector: 'app-aut-delay',
+    templateUrl: './aut-delay.component.html',
+    styleUrls: ['./aut-delay.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutDelayComponent implements OnInit {
   @Input() Rule?: DelayRule;

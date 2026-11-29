@@ -1,10 +1,12 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { SetValueRule } from 'src/models/Automatization/SetValueRule';
 
 @Component({
-  selector: 'app-aut-set-value',
-  templateUrl: './aut-set-value.component.html',
-  styleUrls: ['./aut-set-value.component.css']
+    selector: 'app-aut-set-value',
+    templateUrl: './aut-set-value.component.html',
+    styleUrls: ['./aut-set-value.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutSetValueComponent implements OnInit {
   @Input() Rule?: SetValueRule;

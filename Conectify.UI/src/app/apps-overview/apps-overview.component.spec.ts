@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { AppsOverviewComponent } from './apps-overview.component';
 
@@ -7,10 +8,7 @@ describe('AppsOverviewComponent', () => {
   let fixture: ComponentFixture<AppsOverviewComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [AppsOverviewComponent]
-    })
-    .compileComponents();
+    await configureAppTestBed();
 
     fixture = TestBed.createComponent(AppsOverviewComponent);
     component = fixture.componentInstance;

@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, HostBinding, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostBinding, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { MessagesService } from '../messages.service';
 import { AutomatizationBase } from 'src/models/automatizationComponent';
 import { CdkDragEnd, CdkDragMove } from '@angular/cdk/drag-drop';
@@ -21,9 +21,11 @@ interface Rule {
 export class ButtonReferences { elementRef: MatButton; id: string; constructor(elementRef: MatButton, id: string) { this.elementRef = elementRef, this.id = id } };
 
 @Component({
-  selector: 'app-automatization',
-  templateUrl: './automatization.component.html',
-  styleUrls: ['./automatization.component.css']
+    selector: 'app-automatization',
+    templateUrl: './automatization.component.html',
+    styleUrls: ['./automatization.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 
 export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit {

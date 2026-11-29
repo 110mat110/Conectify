@@ -1,12 +1,14 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { BefetchAutomatizationService } from 'src/app/befetch-automatization.service';
 import { MessagesService } from 'src/app/messages.service';
 import { SetTimeRule } from 'src/models/Automatization/SetTimeRule';
 
 @Component({
-  selector: 'app-aut-set-time',
-  templateUrl: './aut-set-time.component.html',
-  styleUrls: ['./aut-set-time.component.css']
+    selector: 'app-aut-set-time',
+    templateUrl: './aut-set-time.component.html',
+    styleUrls: ['./aut-set-time.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutSetTimeComponent implements OnInit {
   @Input() Rule?: SetTimeRule;

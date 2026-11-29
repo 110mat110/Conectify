@@ -1,56 +1,111 @@
 <div style="display: flex; justify-content: flex-end; padding: 8px;">
-    <button mat-icon-button aria-label="Add device" (click)="addDevice()">
-        <mat-icon>menu</mat-icon>
-    </button>
+  <button mat-icon-button aria-label="Add device" (click)="addDevice()">
+    <mat-icon>menu</mat-icon>
+  </button>
 </div>
 
 <!-- Basic layout: free absolute positioning -->
-<ng-container *ngIf="!isGrid">
-    <div style="height: 1000px; width: 1000px; position: relative;">
-        <div *ngFor="let sensor of sensors" [style.left.px]="sensor.apiSensor.posX" [style.top.px]="sensor.apiSensor.posY" class="example-box"
-            cdkDragBoundary=".example-boundary" cdkDrag (cdkDragEnded)="dragEnd($event, sensor.apiSensor)"
-            style="cursor: {{sensorCursor}};" [cdkDragDisabled]="!params.editable">
-            <button class="remove-button" *ngIf="params.editable" mat-icon-button aria-label="Remove"
-                (click)="remove(sensor.apiSensor.id)">
-                <mat-icon>delete_forever</mat-icon>
-            </button>
-            <app-sensor-cube [sensorInput]="sensor.cube" [params]="params"></app-sensor-cube>
-        </div>
-
-        <div *ngFor="let actuator of actuators"
-            [style.left.px]="actuator.apiActuator.posX"
-            [style.top.px]="actuator.apiActuator.posY"
-            class="example-box"
-            cdkDragBoundary=".example-boundary"
-            cdkDrag
-            (cdkDragEnded)="dragEnd($event, actuator.apiActuator)"
-            style="cursor: {{sensorCursor}};"
-            [cdkDragDisabled]="!params.editable">
-            <button class="remove-button" *ngIf="params.editable" mat-icon-button aria-label="Remove"
-                (click)="remove(actuator.apiActuator.id)">
-                <mat-icon>delete_forever</mat-icon>
-            </button>
-            <app-actuator-cube [actuatorId]="actuator.cube" [params]="params"></app-actuator-cube>
-        </div>
-    </div>
-</ng-container>
+@if (!isGrid && !isMap) {
+  <div style="height: 1000px; width: 1000px; position: relative;">
+    @for (sensor of sensors; track sensor) {
+      <div [style.left.px]="sensor.apiSensor.posX" [style.top.px]="sensor.apiSensor.posY" class="example-box"
+        cdkDragBoundary=".example-boundary" cdkDrag (cdkDragEnded)="dragEnd($event, sensor.apiSensor)"
+        style="cursor: {{sensorCursor}};" [cdkDragDisabled]="!params.editable">
+        @if (params.editable) {
+          <button class="remove-button" mat-icon-button aria-label="Remove"
+            (click)="remove(sensor.apiSensor.id)">
+            <mat-icon>delete_forever</mat-icon>
+          </button>
+        }
+        <app-sensor-cube [sensorInput]="sensor.cube" [params]="params"></app-sensor-cube>
+      </div>
+    }
+    @for (actuator of actuators; track actuator) {
+      <div
+        [style.left.px]="actuator.apiActuator.posX"
+        [style.top.px]="actuator.apiActuator.posY"
+        class="example-box"
+        cdkDragBoundary=".example-boundary"
+        cdkDrag
+        (cdkDragEnded)="dragEnd($event, actuator.apiActuator)"
+        style="cursor: {{sensorCursor}};"
+        [cdkDragDisabled]="!params.editable">
+        @if (params.editable) {
+          <button class="remove-button" mat-icon-button aria-label="Remove"
+            (click)="remove(actuator.apiActuator.id)">
+            <mat-icon>delete_forever</mat-icon>
+          </button>
+        }
+        <app-actuator-cube [actuatorId]="actuator.cube" [params]="params"></app-actuator-cube>
+      </div>
+    }
+  </div>
+}
 
 <!-- Grid layout: responsive columns, order-based -->
-<ng-container *ngIf="isGrid">
-    <div class="grid-container"
-        cdkDropList
-        [cdkDropListDisabled]="!params.editable"
-        (cdkDropListDropped)="dropGridItem($event)">
-        <div *ngFor="let item of gridItems" class="grid-item" cdkDrag [cdkDragDisabled]="!params.editable">
-            <button class="remove-button" *ngIf="params.editable" mat-icon-button aria-label="Remove"
-                (click)="remove(item.dashboardDevice.id)">
-                <mat-icon>delete_forever</mat-icon>
-            </button>
-            <div *ngIf="params.editable" class="drag-handle" cdkDragHandle>
-                <mat-icon>drag_indicator</mat-icon>
-            </div>
-            <app-sensor-cube *ngIf="item.sourceType === 'sensor'" [sensorInput]="item.sensorCube!" [params]="params"></app-sensor-cube>
-            <app-actuator-cube *ngIf="item.sourceType === 'actuator'" [actuatorId]="item.actuatorCube!" [params]="params"></app-actuator-cube>
+@if (isGrid) {
+  <div class="grid-container"
+    cdkDropList
+    [cdkDropListDisabled]="!params.editable"
+    (cdkDropListDropped)="dropGridItem($event)">
+    @for (item of gridItems; track item) {
+      <div class="grid-item" cdkDrag [cdkDragDisabled]="!params.editable">
+        @if (params.editable) {
+          <button class="remove-button" mat-icon-button aria-label="Remove"
+            (click)="remove(item.dashboardDevice.id)">
+            <mat-icon>delete_forever</mat-icon>
+          </button>
+        }
+        @if (params.editable) {
+          <div class="drag-handle" cdkDragHandle>
+            <mat-icon>drag_indicator</mat-icon>
+          </div>
+        }
+        @if (item.sourceType === 'sensor') {
+          <app-sensor-cube [sensorInput]="item.sensorCube!" [params]="params"></app-sensor-cube>
+        }
+        @if (item.sourceType === 'actuator') {
+          <app-actuator-cube [actuatorId]="item.actuatorCube!" [params]="params"></app-actuator-cube>
+        }
+      </div>
+    }
+  </div>
+}
+
+<!-- Map layout: uploaded picture as the background, devices as small pins placed in % of it -->
+@if (isMap) {
+  <div class="map-wrapper">
+    <div class="map-canvas" [class.editing]="params.editable" #mapCanvas>
+      @if (mapUrl) {
+        <img [src]="mapUrl" class="map-image" alt="" draggable="false">
+      } @else {
+        <div class="map-placeholder">
+          <mat-icon>map</mat-icon>
+          <span>Upload a map in the dashboard menu</span>
         </div>
+      }
+      @for (item of gridItems; track trackDevice($index, item)) {
+        <div class="map-pin"
+          [style.left.%]="mapPercent(item.dashboardDevice.posX)"
+          [style.top.%]="mapPercent(item.dashboardDevice.posY)"
+          cdkDrag cdkDragBoundary=".map-canvas" [cdkDragDisabled]="!params.editable"
+          (cdkDragEnded)="mapDragEnd($event, item.dashboardDevice, mapCanvas)">
+          <div class="map-pin-body"><div class="map-pin-inner">
+            @if (params.editable) {
+              <button class="map-pin-remove" aria-label="Remove"
+                (click)="remove(item.dashboardDevice.id)">
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+            @if (item.sourceType === 'sensor') {
+              <app-sensor-cube [sensorInput]="item.sensorCube!" [params]="params" [compact]="true"></app-sensor-cube>
+            }
+            @if (item.sourceType === 'actuator') {
+              <app-actuator-cube [actuatorId]="item.actuatorCube!" [params]="params" [compact]="true"></app-actuator-cube>
+            }
+          </div></div>
+        </div>
+      }
     </div>
-</ng-container>
+  </div>
+}

@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { ActuatorOverviewComponent } from './actuator-overview.component';
 
@@ -7,10 +8,7 @@ describe('ActuatorOverviewComponent', () => {
   let fixture: ComponentFixture<ActuatorOverviewComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ ActuatorOverviewComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

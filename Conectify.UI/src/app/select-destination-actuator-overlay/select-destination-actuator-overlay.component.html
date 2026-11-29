@@ -1,24 +1,34 @@
-<div *ngIf="actuators" class="overlayDiv" style="width: 100%;">
-  <div #theContainer style="width: 100%;">
-    <mat-grid-list cols="{{columnNum}}" rowHeight="100px" gutterSize="6px" style="width: 100%;">
-      <mat-grid-tile *ngFor="let actuator of actuators" [style.background-color]="actuator.color">
-        <div (click)="select(actuator)" class="cube">
-          <div class="actuator-name">{{actuator.displayName}}</div>
-          <mat-icon *ngIf="actuator.selected" class="selected-icon">check_circle</mat-icon>
-        </div>
-      </mat-grid-tile>
-    </mat-grid-list>
-  </div>
-
-
-  <mat-dialog-actions align="end">
-    <button mat-button mat-dialog-close>Cancel</button>
-    <button mat-button *ngIf="selectedActuators.length > 0" (click)="clearSelection()" class="clear-button">
-      Clear Selection
-    </button>
-    <button mat-button *ngIf="selectedActuators.length > 0"
-      [mat-dialog-close]="multiselect ? selectedActuators : selectedActuators[0]" cdkFocusInitial>
-      Select<span *ngIf="multiselect && selectedActuators.length > 1"> ({{selectedActuators.length}})</span>
-    </button>
+@if (actuators) {
+  <div class="overlayDiv" style="width: 100%;">
+    <div #theContainer style="width: 100%;">
+      <mat-grid-list cols="{{columnNum}}" rowHeight="100px" gutterSize="6px" style="width: 100%;">
+        @for (actuator of actuators; track actuator) {
+          <mat-grid-tile [style.background-color]="actuator.color">
+            <div (click)="select(actuator)" class="cube">
+              <div class="actuator-name">{{actuator.displayName}}</div>
+              @if (actuator.selected) {
+                <mat-icon class="selected-icon">check_circle</mat-icon>
+              }
+            </div>
+          </mat-grid-tile>
+        }
+      </mat-grid-list>
+    </div>
+    <mat-dialog-actions align="end">
+      <button mat-button mat-dialog-close>Cancel</button>
+      @if (selectedActuators.length > 0) {
+        <button mat-button (click)="clearSelection()" class="clear-button">
+          Clear Selection
+        </button>
+      }
+      @if (selectedActuators.length > 0) {
+        <button mat-button
+          [mat-dialog-close]="multiselect ? selectedActuators : selectedActuators[0]" cdkFocusInitial>
+          Select@if (multiselect && selectedActuators.length > 1) {
+          <span> ({{selectedActuators.length}})</span>
+        }
+      </button>
+    }
   </mat-dialog-actions>
 </div>
+}

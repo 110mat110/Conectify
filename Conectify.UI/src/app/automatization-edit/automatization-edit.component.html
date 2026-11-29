@@ -1,21 +1,49 @@
 <h4>{{Behaviour?.name}}</h4>
 
 <div style="height: 83%;">
-    <app-aut-and *ngIf="AndRuleX" ></app-aut-and>
-    <app-aut-value-input *ngIf="ValueInitRule" [Rule]="ValueInitRule"></app-aut-value-input>
-    <app-aut-change-destination *ngIf="ChangeDestinationRule" [Rule]="ChangeDestinationRule"></app-aut-change-destination>
-    <app-aut-user-input *ngIf="UserInputRule" [Rule]="UserInputRule"></app-aut-user-input>
-    <app-aut-set-time *ngIf="SetTimeRule" [Rule]="SetTimeRule"></app-aut-set-time>
-    <app-aut-set-value *ngIf="SetValueRule" [Rule]="SetValueRule"></app-aut-set-value>
-    <app-aut-decision *ngIf="DecisionRule" [Rule]="DecisionRule"></app-aut-decision>
-    <app-aut-delay *ngIf="DelayRule" [Rule]="DelayRule"></app-aut-delay>
-    <app-aut-http-call *ngIf="HttpRule" [Rule]="HttpRule"></app-aut-http-call>
-    <app-aut-port *ngIf="PortRuleX" [Rule]="PortRuleX"></app-aut-port>
+  @if (AndRuleX) {
+    <app-aut-and ></app-aut-and>
+  }
+  @if (ValueInitRule) {
+    <app-aut-value-input [Rule]="ValueInitRule"></app-aut-value-input>
+  }
+  @if (ChangeDestinationRule) {
+    <app-aut-change-destination [Rule]="ChangeDestinationRule"></app-aut-change-destination>
+  }
+  @if (UserInputRule) {
+    <app-aut-user-input [Rule]="UserInputRule"></app-aut-user-input>
+  }
+  @if (SetTimeRule) {
+    <app-aut-set-time [Rule]="SetTimeRule"></app-aut-set-time>
+  }
+  @if (SetValueRule) {
+    <app-aut-set-value [Rule]="SetValueRule"></app-aut-set-value>
+  }
+  @if (DecisionRule) {
+    <app-aut-decision [Rule]="DecisionRule"></app-aut-decision>
+  }
+  @if (DelayRule) {
+    <app-aut-delay [Rule]="DelayRule"></app-aut-delay>
+  }
+  @if (HttpRule) {
+    <app-aut-http-call [Rule]="HttpRule"></app-aut-http-call>
+  }
+  @if (PortRuleX) {
+    <app-aut-port [Rule]="PortRuleX"></app-aut-port>
+  }
 </div>
 
-<button *ngIf="CanAddTrigger" (click)="AddTrigger()">Add Trigger</button>
-<button *ngIf="CanAddParameter" (click)="AddParameter()">Add Parameter</button>
-<button *ngIf="CanAddValue" (click)="AddInput()">Add Input</button>
-<button *ngIf="CanAddOutput" (click)="AddOutput()">Add Output</button>
+@if (CanAddTrigger) {
+  <button (click)="AddTrigger()">Add Trigger</button>
+}
+@if (CanAddParameter) {
+  <button (click)="AddParameter()">Add Parameter</button>
+}
+@if (CanAddValue) {
+  <button (click)="AddInput()">Add Input</button>
+}
+@if (CanAddOutput) {
+  <button (click)="AddOutput()">Add Output</button>
+}
 <button (click)="Save()" >Save and Close</button>
 <button (click)="Close()">Close</button>

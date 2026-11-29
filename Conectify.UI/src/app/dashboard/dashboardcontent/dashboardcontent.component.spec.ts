@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { DashboardcontentComponent } from './dashboardcontent.component';
 
@@ -7,10 +8,7 @@ describe('DashboardcontentComponent', () => {
   let fixture: ComponentFixture<DashboardcontentComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ DashboardcontentComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
 
     fixture = TestBed.createComponent(DashboardcontentComponent);
     component = fixture.componentInstance;

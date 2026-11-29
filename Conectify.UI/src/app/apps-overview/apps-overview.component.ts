@@ -1,15 +1,15 @@
-import { Component, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
+
 import { HttpClient } from '@angular/common/http';
 import { LocalApp } from 'src/models/local-app.model';
 import { AdressesService } from '../adresses.service';
 
 @Component({
-  selector: 'app-apps-overview',
-  standalone: true,
-  imports: [CommonModule],  // <-- import CommonModule here
-  templateUrl: './apps-overview.component.html',
-  styleUrls: ['./apps-overview.component.css']
+    selector: 'app-apps-overview',
+    imports: [], // <-- import CommonModule here
+    templateUrl: './apps-overview.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
+    styleUrls: ['./apps-overview.component.css']
 })
 
 export class AppsOverviewComponent implements OnInit {

@@ -1,38 +1,128 @@
-<div *ngIf="sensorInput?.id?.length === 1" class="cube" (click)="onClick()" [style.border]="'1px solid ' + accentColor">
-  <button *ngIf="device" class="source-button" (click)="SourceClick()"> <mat-icon>device_hub</mat-icon> </button>
-
-  <div class="cube-header">
-    <b *ngIf="showName">{{showName}}</b>
-    <b *ngIf="!showName">{{sensors[0]?.sensor?.name}} &#64; {{device?.name}}</b>
-  </div>
-
-  <div *ngIf="icons.length" class="cube-meta">
-    <app-metadata-icons [metadatas]="icons"></app-metadata-icons>
-  </div>
-
-  <div *ngIf="sensors[0]?.latestVal" class="cube-value">
-    <span *ngIf="sensors[0]?.latestVal?.name" class="value-label">{{sensors[0]?.latestVal?.name}}</span>
-    <span *ngIf="(sensors[0]?.latestVal?.numericValue ?? -1) >= 0" class="value-chip">{{sensors[0]?.latestVal?.numericValue}} {{sensors[0]?.latestVal?.unit}}</span>
-    <span *ngIf="sensors[0]?.latestVal?.stringValue" class="value-chip">{{sensors[0]?.latestVal?.stringValue}} {{sensors[0]?.latestVal?.unit}}</span>
-  </div>
-
-  <div *ngIf="valsReady" class="cube-chart-container">
-    <div echarts [autoResize]="true" [options]="chartOption" [merge]="mergeOptions" class="cube-chart"></div>
-  </div>
-</div>
-
-<div *ngIf="sensorInput?.id?.length! > 1" class="cube">
-  <button *ngIf="device" class="source-button" (click)="SourceClick()"> <mat-icon>device_hub</mat-icon> </button>
-  <div *ngIf="showName" class="cube-title">
-    <b>{{ showName }}</b>
-  </div>
-
-  <div class="sensor-list">
-    <div class="sensor-row" *ngFor="let s of sensors">
-      <div class="sensor-name">{{ s?.latestVal?.name }}</div>
-      <div class="sensor-value">
-        {{ s?.latestVal?.numericValue }} {{ s?.latestVal?.unit }}
+@if (!compact) {
+  @if (sensorInput?.id?.length === 1) {
+    <div class="cube" (click)="onClick()" [style.border]="'1px solid ' + accentColor">
+      @if (device) {
+        <button class="source-button" (click)="SourceClick()"> <mat-icon>device_hub</mat-icon> </button>
+      }
+      <div class="cube-header">
+        @if (showName) {
+          <b>{{showName}}</b>
+        }
+        @if (!showName) {
+          <b>{{firstSensorName}} &#64; {{device?.name}}</b>
+        }
+      </div>
+      @if (icons.length) {
+        <div class="cube-meta">
+          <app-metadata-icons [metadatas]="icons"></app-metadata-icons>
+        </div>
+      }
+      @if (sensors[0]?.latestVal; as val) {
+        <div class="cube-value">
+          @if (val.name) {
+            <span class="value-label">{{val.name}}</span>
+          }
+          @if ((val.numericValue ?? -1) >= 0) {
+            <span class="value-chip">{{val.numericValue}} {{val.unit}}</span>
+          }
+          @if (val.stringValue) {
+            <span class="value-chip">{{val.stringValue}} {{val.unit}}</span>
+          }
+        </div>
+      }
+      @if (valsReady) {
+        <div class="cube-chart-container">
+          <div echarts [autoResize]="true" [options]="chartOption" [merge]="mergeOptions" class="cube-chart"></div>
+        </div>
+      }
+    </div>
+  }
+  @if (sensorInput?.id?.length! > 1) {
+    <div class="cube">
+      @if (device) {
+        <button class="source-button" (click)="SourceClick()"> <mat-icon>device_hub</mat-icon> </button>
+      }
+      @if (showName) {
+        <div class="cube-title">
+          <b>{{ showName }}</b>
+        </div>
+      }
+      <div class="sensor-list">
+        @for (s of sensors; track s) {
+          <div class="sensor-row">
+            <div class="sensor-name">{{ s?.latestVal?.name }}</div>
+            <div class="sensor-value">
+              {{ s?.latestVal?.numericValue }} {{ s?.latestVal?.unit }}
+            </div>
+          </div>
+        }
       </div>
     </div>
+  }
+}
+
+<!-- Compact form (map dashboard): value chip lit by the threshold colour, details in a radial menu -->
+@if (compact) {
+  <div class="pin">
+    <button class="pin-face" [class.lit]="pinLit" [style.--pin-accent]="accentColor"
+      [matTooltip]="displayName" matTooltipShowDelay="400" [matTooltipDisabled]="menu.isOpen"
+      (click)="onPinClick()" (contextmenu)="!params?.editable && menu.contextMenu($event)"
+      (pointerdown)="!params?.editable && menu.pressStart($event)" (pointerup)="menu.pressEnd()" (pointerleave)="menu.pressEnd()" (pointercancel)="menu.pressEnd()">
+      @if (pinIcon) {
+        <img [src]="pinIcon" class="pin-icon" alt="">
+      }
+      @if (pinNumber !== null) {
+        <span>{{ pinNumber }}@if (pinValue?.unit) {
+          <span class="pin-unit">{{ pinValue?.unit }}</span>
+        }</span>
+      } @else {
+        @if (hasText) {
+          <mat-icon>notes</mat-icon>
+        }
+        @if (!hasText && !pinIcon) {
+          <span>&ndash;</span>
+        }
+      }
+    </button>
+    @if (params?.editable) {
+      <div class="pin-caption">{{ displayName }}</div>
+    }
+    @if (menu.isOpen) {
+      <div class="radial-menu">
+        <div class="radial-ring"></div>
+        <div class="radial-panel">
+          <div class="radial-panel-title">{{ displayName }}</div>
+          @if (sensors.length > 1) {
+            @for (s of sensors; track s) {
+              <div class="radial-row">
+                <span>{{ s.latestVal?.name || s.sensor.name }}</span>
+                <b>{{ s.latestVal?.numericValue ?? s.latestVal?.stringValue }} {{ s.latestVal?.unit }}</b>
+              </div>
+            }
+          } @else {
+            @if (pinValue?.numericValue != null) {
+              <div class="radial-row">
+                <span>{{ pinValue?.name }}</span>
+                <b>{{ pinValue?.numericValue }} {{ pinValue?.unit }}</b>
+              </div>
+            }
+            @if (pinValue?.stringValue) {
+              <div class="radial-panel-text">{{ pinValue?.stringValue }}</div>
+            }
+          }
+        </div>
+        @if (sensors.length === 1) {
+          <button class="radial-item" [style.--a]="180"
+            matTooltip="History" (click)="pinDetail()" aria-label="History">
+            <mat-icon>show_chart</mat-icon>
+          </button>
+        }
+        @if (device) {
+          <button class="radial-item" [style.--a]="0" matTooltip="Device" (click)="pinSource()" aria-label="Device">
+            <mat-icon>device_hub</mat-icon>
+          </button>
+        }
+      </div>
+    }
   </div>
-</div>
+}

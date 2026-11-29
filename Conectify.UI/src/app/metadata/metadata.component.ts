@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl } from '@angular/forms';
 import { MatSelectionListChange } from '@angular/material/list';
 import { delay } from 'rxjs/operators';
@@ -7,9 +7,11 @@ import { DeviceSelector } from 'src/models/thing';
 import { BEFetcherService } from '../befetcher.service';
 
 @Component({
-  selector: 'app-metadata',
-  templateUrl: './metadata.component.html',
-  styleUrls: ['./metadata.component.css']
+    selector: 'app-metadata',
+    templateUrl: './metadata.component.html',
+    styleUrls: ['./metadata.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class MetadataComponent implements OnInit {
 

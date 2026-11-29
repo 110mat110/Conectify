@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { SelectDestinationActuatorOverlayComponent } from './select-destination-actuator-overlay.component';
 
@@ -7,10 +8,7 @@ describe('SelectDestinationActuatorOverlayComponent', () => {
   let fixture: ComponentFixture<SelectDestinationActuatorOverlayComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ SelectDestinationActuatorOverlayComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

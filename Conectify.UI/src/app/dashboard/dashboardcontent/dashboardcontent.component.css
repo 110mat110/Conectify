@@ -98,3 +98,121 @@ app-automatization-component {
 .drag-handle:active {
   cursor: grabbing;
 }
+
+/* Map layout */
+.map-wrapper {
+  display: flex;
+  justify-content: center;
+  padding: 8px 16px 24px;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.map-canvas {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-card);
+  background-color: var(--color-bg-card);
+}
+
+.map-canvas.editing {
+  border-color: var(--color-accent-border);
+}
+
+/* The picture sets the size of the canvas; pins are placed in % of it. */
+.map-image {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 170px);
+  width: auto;
+  height: auto;
+  border-radius: var(--radius-lg);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.map-placeholder {
+  width: min(1000px, calc(100vw - 48px));
+  aspect-ratio: 16 / 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--color-text-muted);
+  border: 1px dashed var(--color-border-hover);
+  border-radius: var(--radius-lg);
+  box-sizing: border-box;
+}
+
+.map-placeholder mat-icon {
+  font-size: 48px;
+  width: 48px;
+  height: 48px;
+}
+
+/* Zero-size anchor at the stored position; the pin is centred on it. No z-index here, so an
+   open radial menu (z-index inside the pin) can stack above the neighbouring pins. */
+.map-pin {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* Centred by a wide flex strip instead of a transform - a transform would make every pin its own
+   stacking context and the next pin in the DOM would cover an open radial menu. */
+.map-pin-body {
+  position: absolute;
+  left: -120px;
+  width: 240px;
+  top: -15px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.map-pin-inner {
+  position: relative;
+  pointer-events: auto;
+}
+
+.map-pin-body app-sensor-cube,
+.map-pin-body app-actuator-cube {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.map-canvas.editing .map-pin-inner {
+  cursor: move;
+}
+
+.map-pin.cdk-drag-dragging .map-pin-inner {
+  opacity: 0.85;
+}
+
+.map-pin-remove {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 2;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background-color: var(--color-danger);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.map-pin-remove mat-icon {
+  font-size: 12px;
+  width: 12px;
+  height: 12px;
+}

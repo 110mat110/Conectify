@@ -1,4 +1,4 @@
-import { Component, Inject, Input, OnInit } from '@angular/core';
+import { Component, Inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Sensor } from 'src/models/sensor';
 import { BEFetcherService } from '../befetcher.service';
 import { MessagesService } from '../messages.service';
@@ -6,9 +6,11 @@ import { MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { UiThreshold, UiValue } from 'src/models/UiCube';
 
 @Component({
-  selector: 'app-sensor-detail',
-  templateUrl: './sensor-detail.component.html',
-  styleUrls: ['./sensor-detail.component.css']
+    selector: 'app-sensor-detail',
+    templateUrl: './sensor-detail.component.html',
+    styleUrls: ['./sensor-detail.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class SensorDetailComponent implements OnInit {
 

@@ -1,13 +1,15 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { BEFetcherService } from '../befetcher.service';
 import { MessagesService } from '../messages.service';
 import { forkJoin } from 'rxjs';
 import { UiSensor } from 'src/models/UiSensor';
 
 @Component({
-  selector: 'app-sensor-overview',
-  templateUrl: './sensor-overview.component.html',
-  styleUrls: ['./sensor-overview.component.css']
+    selector: 'app-sensor-overview',
+    templateUrl: './sensor-overview.component.html',
+    styleUrls: ['./sensor-overview.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class SensorOverviewComponent implements OnInit {
   public sensors: {id: string[], visible: boolean, preloaded?: UiSensor[]}[] = [];

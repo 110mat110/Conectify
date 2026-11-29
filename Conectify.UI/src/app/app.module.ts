@@ -4,7 +4,7 @@ import { BrowserModule } from '@angular/platform-browser';
 import { AppRoutingModule } from './app-routing.module';
 import { AppComponent } from './app.component';
 import { SensorOverviewComponent } from './sensor-overview/sensor-overview.component';
-import { HttpBackend, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { HttpBackend, provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
 import { DebugMessagesComponent } from './debug-messages/debug-messages.component';
 import { SensorCubeComponent } from './sensor-cube/sensor-cube.component';
 import { ActuatorCubeComponent } from './actuator-cube/actuator-cube.component';
@@ -13,7 +13,6 @@ import { SensorDetailComponent } from './sensor-detail/sensor-detail.component';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { MatSliderModule } from '@angular/material/slider';
 import {MatGridListModule} from '@angular/material/grid-list'; 
-import * as echarts from 'echarts';
 import { NgxEchartsModule } from 'ngx-echarts';
 import {OverlayModule} from '@angular/cdk/overlay';
 import {MatInputModule} from '@angular/material/input'; 
@@ -52,7 +51,6 @@ import {MatMenuModule} from '@angular/material/menu';
 import {MatTooltipModule} from '@angular/material/tooltip';
 import { LoadingComponent } from './dashboard/loading/loading.component';
 import { DeviceComponent } from './device/device.component'; 
-import { FlexLayoutModule } from "@angular/flex-layout";
 import {MatSidenavModule} from '@angular/material/sidenav';
 import { AutomatizationEditComponent } from './automatization-edit/automatization-edit.component';
 import { AutValueInputComponent } from './aut-inner-components/aut-value-input/aut-value-input.component';
@@ -102,14 +100,14 @@ import { ServiceWorkerModule } from '@angular/service-worker';
         DragDropModule,
         BrowserModule,
         MatSliderModule,
-        FlexLayoutModule,
         MatGridListModule,
         AppRoutingModule,
         ReactiveFormsModule,
         BrowserAnimationsModule,
         MatToolbarModule,
+        // echarts is loaded on demand (own chunk) instead of being part of the initial bundle
         NgxEchartsModule.forRoot({
-            echarts
+            echarts: () => import('echarts')
         }),
         OverlayModule,
         MatInputModule,
@@ -131,5 +129,5 @@ import { ServiceWorkerModule } from '@angular/service-worker';
           // or after 30 seconds (whichever comes first).
           registrationStrategy: 'registerWhenStable:30000'
         })], 
-        providers: [{ provide: LocationStrategy, useClass: HashLocationStrategy }, provideHttpClient(withInterceptorsFromDi())] })
+        providers: [{ provide: LocationStrategy, useClass: HashLocationStrategy }, provideHttpClient(withXhr(), withInterceptorsFromDi())] })
 export class AppModule { }

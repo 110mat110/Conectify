@@ -1,194 +1,212 @@
 <mat-drawer-container class="sidenav-container" autosize>
-    <!-- Sidenav that stays visible -->
-    <mat-drawer mode="side" opened #deviceDrawer>
-      <mat-nav-list>
-        <ng-container *ngFor="let device of devices">
-            <mat-list-item (click)="selectDevice(device)">
-                <span [ngStyle]="{'color': getStatusColor(device.state)}"> o </span>
-                <span>{{ device.name }}</span>
-              </mat-list-item>
-        </ng-container>
-      </mat-nav-list>
-    </mat-drawer>
+  <!-- Sidenav that stays visible -->
+  <mat-drawer mode="side" opened #deviceDrawer>
+    <mat-nav-list>
+      @for (device of devices; track device) {
+        <mat-list-item (click)="selectDevice(device)">
+          <span [ngStyle]="{'color': getStatusColor(device.state)}"> o </span>
+          <span>{{ device.name }}</span>
+        </mat-list-item>
+      }
+    </mat-nav-list>
+  </mat-drawer>
 
-    <mat-drawer-content>
-<div #theContainer>
-    <button type="button" mat-button (click)="deviceDrawer.toggle()">
+  <mat-drawer-content>
+    <div #theContainer>
+      <button type="button" mat-button (click)="deviceDrawer.toggle()">
         <mat-icon #icon aria-hidden="false" aria-label="Example home icon" fontIcon="keyboard_arrow_right"></mat-icon>
       </button>
-    <h2>{{device?.name}}</h2>
-    <p>Overview page for device
+      <h2>{{device?.name}}</h2>
+      <p>Overview page for device
         {{device?.ipAdress}}
-    </p>
-    <br />
-    <mat-tab-group>
+      </p>
+      <br />
+      <mat-tab-group>
 
         <mat-tab label="Sensors">
-            <div class="cube-grid">
-                <app-sensor-cube *ngFor="let sensor of sensorCubes" [sensorInput]="sensor"></app-sensor-cube>
-            </div>
+          <div class="cube-grid">
+            @for (sensor of sensorCubes; track sensor) {
+              <app-sensor-cube [sensorInput]="sensor"></app-sensor-cube>
+            }
+          </div>
         </mat-tab>
-        <mat-tab *ngIf="actuatorCubes.length >0" label="Actuators">
+        @if (actuatorCubes.length >0) {
+          <mat-tab label="Actuators">
             <div class="cube-grid">
-                <ng-container *ngFor="let actuator of actuatorCubes">
-                    <app-actuator-cube *ngIf="actuator.visible" [actuatorId]="actuator"></app-actuator-cube>
-                </ng-container>
+              @for (actuator of actuatorCubes; track actuator) {
+                @if (actuator.visible) {
+                  <app-actuator-cube [actuatorId]="actuator"></app-actuator-cube>
+                }
+              }
             </div>
-        </mat-tab>
+          </mat-tab>
+        }
         <mat-tab label="Panel" >
-            <iframe #deviceWebsite src="" style="border:none;" allowfullscreen height="800px" width="100%"></iframe>
+          <iframe #deviceWebsite src="" style="border:none;" allowfullscreen height="800px" width="100%"></iframe>
         </mat-tab>
         <mat-tab label="Metadata">
 
-            <mat-form-field appearance="fill">
-                <mat-label>Name</mat-label>
-                <mat-select [formControl]="formControlObj" [compareWith]="compareCategoryObjects">
-                    <mat-option *ngFor="let metadata of avaliableMetadata"
-                        [value]="metadata.id">{{metadata.name}}</mat-option>
-                </mat-select>
-            </mat-form-field>
+          <mat-form-field appearance="fill">
+            <mat-label>Name</mat-label>
+            <mat-select [formControl]="formControlObj" [compareWith]="compareCategoryObjects">
+              @for (metadata of avaliableMetadata; track metadata) {
+                <mat-option
+                [value]="metadata.id">{{metadata.name}}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
 
-            <mat-form-field appearance="fill">
-                <mat-label>Numeric value</mat-label>
-                <input #numericValue matInput type="number" placeholder="0" value="{{selectedMetadata?.numericValue}}">
-            </mat-form-field>
+          <mat-form-field appearance="fill">
+            <mat-label>Numeric value</mat-label>
+            <input #numericValue matInput type="number" placeholder="0" value="{{selectedMetadata?.numericValue}}">
+          </mat-form-field>
 
-            <mat-form-field appearance="fill">
-                <mat-label>String value</mat-label>
-                <input #stringValue matInput placeholder="test" value="{{selectedMetadata?.stringValue}}">
-            </mat-form-field>
+          <mat-form-field appearance="fill">
+            <mat-label>String value</mat-label>
+            <input #stringValue matInput placeholder="test" value="{{selectedMetadata?.stringValue}}">
+          </mat-form-field>
 
-            <mat-form-field appearance="fill">
-                <mat-label>Minimal value</mat-label>
-                <input #minValue matInput type="number" placeholder="0" value="{{selectedMetadata?.minVal}}">
-            </mat-form-field>
+          <mat-form-field appearance="fill">
+            <mat-label>Minimal value</mat-label>
+            <input #minValue matInput type="number" placeholder="0" value="{{selectedMetadata?.minVal}}">
+          </mat-form-field>
 
-            <mat-form-field appearance="fill">
-                <mat-label>Maximum value</mat-label>
-                <input #maxValue matInput type="number" placeholder="100" value="{{selectedMetadata?.maxVal}}">
-            </mat-form-field>
-            <span style="width: 20px;"></span>
-            <button mat-mini-fab color="primary" aria-label="Update metadata"
-                (click)="updateMetadata(numericValue.value, stringValue.value, minValue.value, maxValue.value)">
-                <mat-icon>play_arrow</mat-icon>
-            </button>
+          <mat-form-field appearance="fill">
+            <mat-label>Maximum value</mat-label>
+            <input #maxValue matInput type="number" placeholder="100" value="{{selectedMetadata?.maxVal}}">
+          </mat-form-field>
+          <span style="width: 20px;"></span>
+          <button mat-mini-fab color="primary" aria-label="Update metadata"
+            (click)="updateMetadata(numericValue.value, stringValue.value, minValue.value, maxValue.value)">
+            <mat-icon>play_arrow</mat-icon>
+          </button>
 
-            <mat-selection-list #metadata [multiple]="false" (selectionChange)="selChange($event)">
-                <mat-list-option *ngFor="let metadata of metadatas" [value]="metadata.id">
-                    <div>
-                        <mat-form-field appearance="fill" disabled="true">
-                            <mat-label>Name</mat-label>
-                            <input matInput disabled value="{{metadata.name}}">
-                        </mat-form-field>
-                        <mat-form-field appearance="fill">
-                            <mat-label>Value</mat-label>
-                            <input matInput disabled value="{{metadata.numericValue}} {{metadata.stringValue}}">
-                        </mat-form-field>
-                        <mat-form-field appearance="fill">
-                            <mat-label>Mininum</mat-label>
-                            <input matInput disabled value="{{metadata.minVal}}">
-                        </mat-form-field>
-                        <mat-form-field appearance="fill">
-                            <mat-label>Maximum</mat-label>
-                            <input matInput disabled value="{{metadata.maxVal}}">
-                        </mat-form-field>
-                        <button mat-mini-fab color="primary" aria-label="Update metadata"
-                            (click)="deleteMetadata(metadata.id)">
-                        <mat-icon>delete_forever</mat-icon>
-                    </button>
-                    </div>
-                </mat-list-option>
-            </mat-selection-list>
-            <br />
-            <br />
-            <mat-divider></mat-divider>
-            <div mat-subheader>Actuators and sensors</div>
-            <br />
-            <br />
-            <mat-selection-list style="height:auto"  #actuatorMetadatas>
-                <mat-list-option *ngFor="let actuator of actuatorWithMetadata; let i = index" 
-                    [value]="actuator" 
-                    [attr.data-index]="i"
-                    style="height:auto">
-                    <div>
-                        <mat-list>
-                            <br />
-                            <div mat-subheader>
-                                <span matListItemTitle>{{actuator.actuator.name}} - {{actuator.actuator.id}}</span>
-                            </div>
-                            <mat-list-item *ngFor="let metadata of actuator.metadatas" style="height:auto">
-                                <div mat-line>
-                                    <mat-form-field appearance="fill" disabled="true">
-                                        <mat-label>Name</mat-label>
-                                        <input matInput disabled value="{{metadata.name}}">
-                                    </mat-form-field>
-                                    <mat-form-field appearance="fill">
-                                        <mat-label>Value</mat-label>
-                                        <input matInput disabled
-                                            value="{{metadata.numericValue}} {{metadata.stringValue}}">
-                                    </mat-form-field>
-                                    <mat-form-field appearance="fill">
-                                        <mat-label>Mininum</mat-label>
-                                        <input matInput disabled value="{{metadata.minVal}}">
-                                    </mat-form-field>
-                                    <mat-form-field appearance="fill">
-                                        <mat-label>Maximum</mat-label>
-                                        <input matInput disabled value="{{metadata.maxVal}}">
-                                    </mat-form-field>
-                                    <button mat-mini-fab color="primary" aria-label="Update metadata"
-                                    (click)="deleteMetadata(metadata.id)">
-                                <mat-icon>delete_forever</mat-icon>
-                            </button>
-                                </div>
-                            </mat-list-item>
-                        </mat-list>
-                    </div>
-                </mat-list-option>
-            </mat-selection-list>
-
-            <mat-selection-list style="height:auto" #sensorMetadatas (selectionChange)="listSelectionChange($event)">
-                <mat-list-option *ngFor="let sensor of sensorWithMetadata; let i = index" 
-                [value]="sensor" 
+          <mat-selection-list #metadata [multiple]="false" (selectionChange)="selChange($event)">
+            @for (metadata of metadatas; track metadata) {
+              <mat-list-option [value]="metadata.id">
+                <div>
+                  <mat-form-field appearance="fill" disabled="true">
+                    <mat-label>Name</mat-label>
+                    <input matInput disabled value="{{metadata.name}}">
+                  </mat-form-field>
+                  <mat-form-field appearance="fill">
+                    <mat-label>Value</mat-label>
+                    <input matInput disabled value="{{metadata.numericValue}} {{metadata.stringValue}}">
+                  </mat-form-field>
+                  <mat-form-field appearance="fill">
+                    <mat-label>Mininum</mat-label>
+                    <input matInput disabled value="{{metadata.minVal}}">
+                  </mat-form-field>
+                  <mat-form-field appearance="fill">
+                    <mat-label>Maximum</mat-label>
+                    <input matInput disabled value="{{metadata.maxVal}}">
+                  </mat-form-field>
+                  <button mat-mini-fab color="primary" aria-label="Update metadata"
+                    (click)="deleteMetadata(metadata.id)">
+                    <mat-icon>delete_forever</mat-icon>
+                  </button>
+                </div>
+              </mat-list-option>
+            }
+          </mat-selection-list>
+          <br />
+          <br />
+          <mat-divider></mat-divider>
+          <div mat-subheader>Actuators and sensors</div>
+          <br />
+          <br />
+          <mat-selection-list style="height:auto"  #actuatorMetadatas>
+            @for (actuator of actuatorWithMetadata; track actuator; let i = $index) {
+              <mat-list-option
+                [value]="actuator"
                 [attr.data-index]="i"
                 style="height:auto">
-                    <div>
-                        <mat-list>
-                            <br />
-                            <div mat-subheader>
-                                <span matListItemTitle>{{sensor.sensor.name}} - {{sensor.sensor.id}}</span>
-                            </div>
-                            <mat-list-item *ngFor="let metadata of sensor.metadatas" style="height:auto">
-                                <div mat-line>
-                                    <mat-form-field appearance="fill" disabled="true">
-                                        <mat-label>Name</mat-label>
-                                        <input matInput disabled value="{{metadata.name}}">
-                                    </mat-form-field>
-                                    <mat-form-field appearance="fill">
-                                        <mat-label>Value</mat-label>
-                                        <input matInput disabled
-                                            value="{{metadata.numericValue}} {{metadata.stringValue}}">
-                                    </mat-form-field>
-                                    <mat-form-field appearance="fill">
-                                        <mat-label>Mininum</mat-label>
-                                        <input matInput disabled value="{{metadata.minVal}}">
-                                    </mat-form-field>
-                                    <mat-form-field appearance="fill">
-                                        <mat-label>Maximum</mat-label>
-                                        <input matInput disabled value="{{metadata.maxVal}}">
-                                    </mat-form-field>
-                                    <button mat-mini-fab color="primary" aria-label="Update metadata"
-                                    (click)="deleteMetadata(metadata.id)">
-                                <mat-icon>delete_forever</mat-icon>
-                            </button>
-                                </div>
-                            </mat-list-item>
-                        </mat-list>
+                <div>
+                  <mat-list>
+                    <br />
+                    <div mat-subheader>
+                      <span matListItemTitle>{{actuator.actuator.name}} - {{actuator.actuator.id}}</span>
                     </div>
-                </mat-list-option>
-            </mat-selection-list>
-        </mat-tab>
-    </mat-tab-group>
+                    @for (metadata of actuator.metadatas; track metadata) {
+                      <mat-list-item style="height:auto">
+                        <div mat-line>
+                          <mat-form-field appearance="fill" disabled="true">
+                            <mat-label>Name</mat-label>
+                            <input matInput disabled value="{{metadata.name}}">
+                          </mat-form-field>
+                          <mat-form-field appearance="fill">
+                            <mat-label>Value</mat-label>
+                            <input matInput disabled
+                              value="{{metadata.numericValue}} {{metadata.stringValue}}">
+                          </mat-form-field>
+                          <mat-form-field appearance="fill">
+                            <mat-label>Mininum</mat-label>
+                            <input matInput disabled value="{{metadata.minVal}}">
+                          </mat-form-field>
+                          <mat-form-field appearance="fill">
+                            <mat-label>Maximum</mat-label>
+                            <input matInput disabled value="{{metadata.maxVal}}">
+                          </mat-form-field>
+                          <button mat-mini-fab color="primary" aria-label="Update metadata"
+                            (click)="deleteMetadata(metadata.id)">
+                            <mat-icon>delete_forever</mat-icon>
+                          </button>
+                        </div>
+                      </mat-list-item>
+                    }
+                  </mat-list>
+                </div>
+              </mat-list-option>
+            }
+          </mat-selection-list>
 
-</div>
-</mat-drawer-content>
+          <mat-selection-list style="height:auto" #sensorMetadatas (selectionChange)="listSelectionChange($event)">
+            @for (sensor of sensorWithMetadata; track sensor; let i = $index) {
+              <mat-list-option
+                [value]="sensor"
+                [attr.data-index]="i"
+                style="height:auto">
+                <div>
+                  <mat-list>
+                    <br />
+                    <div mat-subheader>
+                      <span matListItemTitle>{{sensor.sensor.name}} - {{sensor.sensor.id}}</span>
+                    </div>
+                    @for (metadata of sensor.metadatas; track metadata) {
+                      <mat-list-item style="height:auto">
+                        <div mat-line>
+                          <mat-form-field appearance="fill" disabled="true">
+                            <mat-label>Name</mat-label>
+                            <input matInput disabled value="{{metadata.name}}">
+                          </mat-form-field>
+                          <mat-form-field appearance="fill">
+                            <mat-label>Value</mat-label>
+                            <input matInput disabled
+                              value="{{metadata.numericValue}} {{metadata.stringValue}}">
+                          </mat-form-field>
+                          <mat-form-field appearance="fill">
+                            <mat-label>Mininum</mat-label>
+                            <input matInput disabled value="{{metadata.minVal}}">
+                          </mat-form-field>
+                          <mat-form-field appearance="fill">
+                            <mat-label>Maximum</mat-label>
+                            <input matInput disabled value="{{metadata.maxVal}}">
+                          </mat-form-field>
+                          <button mat-mini-fab color="primary" aria-label="Update metadata"
+                            (click)="deleteMetadata(metadata.id)">
+                            <mat-icon>delete_forever</mat-icon>
+                          </button>
+                        </div>
+                      </mat-list-item>
+                    }
+                  </mat-list>
+                </div>
+              </mat-list-option>
+            }
+          </mat-selection-list>
+        </mat-tab>
+      </mat-tab-group>
+
+    </div>
+  </mat-drawer-content>
 </mat-drawer-container>

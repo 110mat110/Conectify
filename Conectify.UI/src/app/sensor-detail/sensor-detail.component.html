@@ -1,12 +1,18 @@
-<div *ngIf="data.sensor" class="detailBackground">
+@if (data.sensor) {
+  <div class="detailBackground">
     <p>Details of sensor</p>
     {{data.sensor.name}}
-    <div *ngIf="latestVal">
+    @if (latestVal) {
+      <div>
         <p>{{latestVal.name}} : {{latestVal.numericValue}} {{latestVal.unit}}</p>
-        <div *ngIf="latestVal.stringValue">
+        @if (latestVal.stringValue) {
+          <div>
             {{latestVal.stringValue}} {{latestVal.unit}}<br />
-        </div>
+          </div>
+        }
         {{latestValTime}}
-    </div>
+      </div>
+    }
     <div echarts [autoResize]="true" [options]="chartOption" class="cube-chart" #cubeChartRef></div>
-</div>
+  </div>
+}

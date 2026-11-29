@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { ActuatorCubeComponent } from './actuator-cube.component';
 
@@ -7,10 +8,7 @@ describe('ActuatorCubeComponent', () => {
   let fixture: ComponentFixture<ActuatorCubeComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ ActuatorCubeComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

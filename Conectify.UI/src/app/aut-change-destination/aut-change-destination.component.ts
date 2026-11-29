@@ -1,6 +1,6 @@
 import { Overlay, OverlayConfig } from '@angular/cdk/overlay';
 import { ComponentPortal } from '@angular/cdk/portal';
-import { ViewContainerRef } from '@angular/core';
+import { ViewContainerRef, ChangeDetectionStrategy } from '@angular/core';
 import { Component, Input, OnInit } from '@angular/core';
 import { ChangeDestinationRule } from 'src/models/Automatization/ChangeDestinationRule';
 import { BefetchAutomatizationService } from '../befetch-automatization.service';
@@ -10,9 +10,11 @@ import { MatDialog } from '@angular/material/dialog';
 import { Actuator } from 'src/models/actuator';
 
 @Component({
-  selector: 'app-aut-change-destination',
-  templateUrl: './aut-change-destination.component.html',
-  styleUrls: ['./aut-change-destination.component.css']
+    selector: 'app-aut-change-destination',
+    templateUrl: './aut-change-destination.component.html',
+    styleUrls: ['./aut-change-destination.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutChangeDestinationComponent implements OnInit {
 

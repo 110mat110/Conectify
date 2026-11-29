@@ -1,4 +1,4 @@
-import { Component, Injectable, InjectionToken, Injector, Input, OnInit, ViewContainerRef } from '@angular/core';
+import { Component, Injectable, InjectionToken, Injector, Input, OnInit, ViewContainerRef, ChangeDetectionStrategy } from '@angular/core';
 import { ValueInitRule } from 'src/models/Automatization/ValueInitRule';
 import { MatDialog } from '@angular/material/dialog';
 import { Sensor } from 'src/models/sensor';
@@ -7,9 +7,11 @@ import { MessagesService } from 'src/app/messages.service';
 import { SelectInputSensorOverlayComponent } from 'src/app/select-input-sensor-overlay/select-input-sensor-overlay.component';
 
 @Component({
-  selector: 'app-aut-value-input',
-  templateUrl: './aut-value-input.component.html',
-  styleUrls: ['./aut-value-input.component.css']
+    selector: 'app-aut-value-input',
+    templateUrl: './aut-value-input.component.html',
+    styleUrls: ['./aut-value-input.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutValueInputComponent implements OnInit  {
   @Input() Rule?: ValueInitRule;

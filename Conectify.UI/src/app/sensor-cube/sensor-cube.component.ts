@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, OnInit, SimpleChanges, OnDestroy } from '@angular/core';
+import { Component, ElementRef, Input, NgZone, OnChanges, OnInit, Renderer2, SimpleChanges, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Sensor } from 'src/models/sensor';
 import { Device } from 'src/models/thing';
 import { BEFetcherService } from '../befetcher.service';
@@ -12,17 +12,23 @@ import { SensorData } from 'src/models/SensorData';
 import { UiSensor } from 'src/models/UiSensor';
 import { UiIcon, UiPoint, UiThreshold, UiValue } from 'src/models/UiCube';
 import { forkJoin, Subscription } from 'rxjs';
+import { PinMenu } from '../map-pin/pin-menu';
+import { MetadataIconService } from '../metadata-icon.service';
 
 @Component({
-  selector: 'app-sensor-cube',
-  templateUrl: './sensor-cube.component.html',
-  styleUrls: ['./sensor-cube.component.css']
+    selector: 'app-sensor-cube',
+    templateUrl: './sensor-cube.component.html',
+    styleUrls: ['./sensor-cube.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 
 export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
 
   @Input() sensorInput?: { id: string[], visible: boolean, preloaded?: UiSensor[] };
   @Input() params?: DashboardParams;
+  // Compact form for the map dashboard: a small chip with the value, the rest in a radial menu.
+  @Input() compact = false;
   public sensors: SensorData[] = [];
   public device?: Device;
   public valsReady: boolean = false;
@@ -37,6 +43,10 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
   private wsSubscription?: Subscription;
   private timeShiftInterval?: any;
   defaultColor: string = "#4fc3f7";
+  private static readonly neutralAccent = '#2a2a2a';
+
+  readonly menu: PinMenu;
+  readonly ringAngle = PinMenu.angle;
 
   // The series is drawn edge to edge, so a value sitting exactly on the axis minimum or maximum
   // (a power sensor idling at 0 W spends most of the day there) would land on the very first/last
@@ -49,15 +59,23 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
     private be: BEFetcherService,
     public dialog: MatDialog,
     private websocketService: WebsocketService,
-    private router: Router
-  ) {}
+    private router: Router,
+    private iconService: MetadataIconService,
+    host: ElementRef<HTMLElement>,
+    renderer: Renderer2,
+    zone: NgZone
+  ) {
+    this.menu = new PinMenu(host, renderer, zone);
+  }
 
   HandleIncomingValue(msg: any): void {
     const sensor = this.sensors?.find(s => s.id === msg.sourceId);
     if (sensor) {
       sensor.latestVal = msg;
       this.getAccentColor();
-      this.addData(msg);
+      if (!this.compact) {
+        this.addData(msg);
+      }
     }
   }
 
@@ -107,6 +125,7 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
         this.sensorInput.visible = s.visible;
       }
       this.getAccentColor();
+      if (this.compact) return;
       this.setupChartOption();
       const points: UiPoint[] = s.values?.length
         ? s.values
@@ -153,7 +172,7 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
           }
 
           this.getAccentColor();
-          if (this.isSoloSensor()) {
+          if (this.isSoloSensor() && !this.compact) {
             this.GenerateChart(this.sensors[0].sensor);
           }
         });
@@ -164,7 +183,7 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
             sensor.latestVal = latestValues[i];
           });
           this.getAccentColor();
-          if (this.isSoloSensor()) {
+          if (this.isSoloSensor() && !this.compact) {
             this.addData(this.sensors[0].latestVal);
           }
         });
@@ -178,6 +197,7 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
     if (this.timeShiftInterval) {
       clearInterval(this.timeShiftInterval);
     }
+    this.menu.destroy();
   }
 
   private shiftTime(): void {
@@ -296,7 +316,68 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
         return;
       }
     }
-    this.accentColor = '#2a2a2a';
+    this.accentColor = SensorCubeComponent.neutralAccent;
+  }
+
+  // ----- compact (map pin) -----
+
+  get pinLit(): boolean {
+    return this.accentColor !== SensorCubeComponent.neutralAccent;
+  }
+
+  get pinValue(): UiValue | undefined {
+    return this.sensors[0]?.latestVal;
+  }
+
+  get pinNumber(): string | null {
+    const value = this.pinValue?.numericValue;
+    if (value == null) return null;
+    // Keep the chip short: at most one decimal place.
+    return String(Math.round(value * 10) / 10);
+  }
+
+  /** Text values do not fit the chip - they are shown in the radial menu. */
+  get hasText(): boolean {
+    return this.sensors.some(s => !!s.latestVal?.stringValue);
+  }
+
+  // Resolved once per icon list - the icon service logs every lookup, so not on every change detection.
+  private pinIconFor?: UiIcon[];
+  private pinIconSrc?: string;
+  get pinIcon(): string | undefined {
+    if (this.pinIconFor !== this.icons) {
+      this.pinIconFor = this.icons;
+      this.pinIconSrc = this.icons
+        .map(icon => this.iconService.GetIconAdressForMetadata(icon.name, icon.stringValue))
+        .find(pic => !!pic);
+    }
+    return this.pinIconSrc;
+  }
+
+  // Sensors load asynchronously, so the list may still be empty while the template renders.
+  get firstSensorName(): string | undefined {
+    return this.sensors.length ? this.sensors[0].sensor.name : undefined;
+  }
+
+  get displayName(): string {
+    if (this.showName) return this.showName;
+    const name = this.sensors[0]?.sensor?.name ?? '';
+    return this.device?.name ? `${name} @ ${this.device.name}` : name;
+  }
+
+  onPinClick(): void {
+    if (this.params?.editable || this.menu.consumeClick()) return;
+    this.menu.toggle();
+  }
+
+  pinDetail(): void {
+    this.menu.close();
+    this.openOverlay();
+  }
+
+  pinSource(): void {
+    this.menu.close();
+    this.SourceClick();
   }
 
   public onClick() {

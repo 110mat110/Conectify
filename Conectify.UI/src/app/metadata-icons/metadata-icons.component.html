@@ -1,3 +1,7 @@
-<div *ngIf="pics">
-    <img *ngFor="let pic of pics" [src]="pic" width="16px" height="16px">
-</div>
+@if (pics) {
+  <div>
+    @for (pic of pics; track pic) {
+      <img [src]="pic" width="16px" height="16px">
+    }
+  </div>
+}

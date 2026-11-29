@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { AutValueInputComponent } from './aut-value-input.component';
 
@@ -7,10 +8,7 @@ describe('AutValueInputComponent', () => {
   let fixture: ComponentFixture<AutValueInputComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ AutValueInputComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

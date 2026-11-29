@@ -45,6 +45,55 @@ public class DashboardController(DashboardService dashboardService) : Controller
         await dashboardService.Remove(id);
     }
 
+    private const long MaxMapSize = 10 * 1024 * 1024;
+
+    // GET api/<DashboardController>/5/Map
+    [HttpGet("{id}/Map")]
+    public async Task<IActionResult> GetMap(Guid id)
+    {
+        var map = await dashboardService.GetMap(id);
+        if (map == null)
+        {
+            return NotFound();
+        }
+
+        // The URL carries the version (?v=...), so the image itself never changes under one URL.
+        Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        return File(map.Data, map.ContentType);
+    }
+
+    // PUT api/<DashboardController>/5/Map
+    [HttpPut("{id}/Map")]
+    [RequestSizeLimit(MaxMapSize + 64 * 1024)]
+    public async Task<ActionResult<long>> PutMap(Guid id, IFormFile file)
+    {
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest("No file uploaded");
+        }
+
+        if (file.Length > MaxMapSize)
+        {
+            return BadRequest($"Map image is larger than {MaxMapSize / 1024 / 1024} MB");
+        }
+
+        if (string.IsNullOrEmpty(file.ContentType) || !file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest("Map must be an image");
+        }
+
+        using var stream = new MemoryStream();
+        await file.CopyToAsync(stream);
+        return await dashboardService.SetMap(id, file.ContentType, stream.ToArray());
+    }
+
+    // DELETE api/<DashboardController>/5/Map
+    [HttpDelete("{id}/Map")]
+    public async Task DeleteMap(Guid id)
+    {
+        await dashboardService.RemoveMap(id);
+    }
+
     // POST api/<DashboardController>
     [HttpPost("{id}/Device")]
     public async Task<Guid> DevicePost(Guid id, [FromBody] AddDeviceApi device)

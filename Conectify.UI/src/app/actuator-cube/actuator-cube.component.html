@@ -1,108 +1,284 @@
-<div class="cube" (click)="cubeClick()">
-  <button *ngIf="device" class="source-button" (click)="SourceClick()"> <mat-icon>device_hub</mat-icon> </button>
-
-  <div *ngIf="actuator" class="cube-header">
-    <b *ngIf="showName">{{showName}}</b>
-    <b *ngIf="!showName && device">{{actuator.name}} &#64; {{device.name}}</b>
-    <b *ngIf="!showName && !device">{{actuator.name}}</b>
-  </div>
-
-  <div *ngIf="icons.length" class="cube-meta">
-    <app-metadata-icons [metadatas]="icons"></app-metadata-icons>
-  </div>
-
-  <div *ngIf="latestVal && iotype != 3 && iotype != 5" class="cube-value">
-    <span *ngIf="latestVal.name" class="value-label">{{latestVal.name}}</span>
-    <span *ngIf="(latestVal.numericValue ?? -1) >= 0" class="value-chip">{{latestVal.numericValue}} {{latestVal.unit}}</span>
-    <span *ngIf="latestVal.stringValue" class="value-chip">{{latestVal.stringValue}}</span>
-  </div>
-
-  <!-- iotype -1: String + Numeric input with SEND -->
-  <div *ngIf="iotype===-1" class="iotype-container">
-    <div class="iotype-controls">
-      <mat-form-field class="string-input">
-        <mat-label>String value</mat-label>
-        <input matInput placeholder="String value" value={{stringvalue}} #stringInput>
-      </mat-form-field>
-      <mat-form-field class="string-input">
-        <mat-label>Numeric value</mat-label>
-        <input matInput type="number" placeholder="0" value={{numericvalue}} #numericInput>
-      </mat-form-field>
-    </div>
-    <div class="iotype-buttons">
-      <button class="basic-send" (click)="send(stringInput.value, numericInput.value)">SEND</button>
-    </div>
-  </div>
-
-  <!-- iotype 0: Slider + ON/OFF -->
-  <div *ngIf="iotype===0" class="iotype-container">
-    <div class="iotype-controls">
-      <input type="range" class="linearActuator" min={{minValue}} max={{maxValue}} value={{latestVal?.numericValue}} (input)="onSliderChange(linearActuator.value)" #linearActuator/>
-    </div>
-    <div class="iotype-buttons">
-      <button class="onButton" (click)="onButtonClick()">ON</button>
-      <button class="offButton" (click)="offbuttonClick()">OFF</button>
-    </div>
-  </div>
-
-  <!-- iotype 1: ON/OFF only -->
-  <div *ngIf="iotype===1" class="iotype-container">
-    <div class="iotype-controls"></div>
-    <div class="iotype-buttons">
-      <button class="onButton" (click)="onButtonClick()">ON</button>
-      <button class="offButton" (click)="offbuttonClick()">OFF</button>
-    </div>
-  </div>
-
-  <!-- iotype 2: Trigger button -->
-  <div *ngIf="iotype===2" class="iotype-container">
-    <div class="iotype-controls"></div>
-    <div class="iotype-buttons">
-      <button class="triggerButton" (click)="triggerButtonClick()">CLICK</button>
-    </div>
-  </div>
-
-  <!-- iotype 3: Color picker + ON/OFF -->
-  <div *ngIf="iotype===3" class="iotype-container">
-    <div class="iotype-controls">
-      <input class="color-input" [style.border-color]="latestVal?.stringValue" type="color" value="{{stringvalue}}" (input)="onColorChange(colorInput.value)" #colorInput/>
-    </div>
-    <div class="iotype-buttons">
-      <button class="onButton" (click)="onButtonClick()">ON</button>
-      <button class="offButton" (click)="offbuttonClick()">OFF</button>
-    </div>
-  </div>
-
-  <!-- iotype 4: Dual slider + ON/OFF -->
-  <div *ngIf="iotype===4" class="iotype-container">
-    <div class="iotype-controls">
-      <input type="range" class="linearActuator" min={{minValue}} max={{maxValue}} value={{latestVal?.numericValue}} (input)="onSliderChange(linearActuator.value)" #linearActuator/>
-      <input type="range" class="linearActuator" min=2000 max=10000 (input)="onCCT(cctActuator.value)" #cctActuator/>
-    </div>
-    <div class="iotype-buttons">
-      <button class="onButton" (click)="onButtonClick()">ON</button>
-      <button class="offButton" (click)="offbuttonClick()">OFF</button>
-    </div>
-  </div>
-
-  <!-- iotype 5: Cover - up / stop / down over two actuators (this one = up, CoverDown metadata = down) -->
-  <div *ngIf="iotype===5" class="iotype-container">
-    <div class="iotype-controls">
-      <div class="cube-value">
-        <span class="value-chip">{{ coverDirection === 'up' ? 'Opening' : coverDirection === 'down' ? 'Closing' : 'Stopped' }}</span>
-        <span *ngIf="!coverDownActuatorId" class="value-label">CoverDown metadata missing</span>
+@if (!compact) {
+  <div class="cube" (click)="cubeClick()">
+    @if (device) {
+      <button class="source-button" (click)="SourceClick()"> <mat-icon>device_hub</mat-icon> </button>
+    }
+    @if (actuator) {
+      <div class="cube-header">
+        @if (showName) {
+          <b>{{showName}}</b>
+        }
+        @if (!showName && device) {
+          <b>{{actuator.name}} &#64; {{device.name}}</b>
+        }
+        @if (!showName && !device) {
+          <b>{{actuator.name}}</b>
+        }
       </div>
-    </div>
-    <div class="iotype-buttons">
-      <button class="coverButton" [class.active]="coverDirection === 'up'" (click)="$event.stopPropagation(); coverUp()" aria-label="Up">
-        <mat-icon>keyboard_arrow_up</mat-icon>
-      </button>
-      <button class="coverButton coverStop" (click)="$event.stopPropagation(); coverStop()" aria-label="Stop">
-        <mat-icon>stop</mat-icon>
-      </button>
-      <button class="coverButton" [class.active]="coverDirection === 'down'" [disabled]="!coverDownActuatorId" (click)="$event.stopPropagation(); coverDown()" aria-label="Down">
-        <mat-icon>keyboard_arrow_down</mat-icon>
-      </button>
-    </div>
+    }
+    @if (icons.length) {
+      <div class="cube-meta">
+        <app-metadata-icons [metadatas]="icons"></app-metadata-icons>
+      </div>
+    }
+    @if (latestVal && iotype != 3 && iotype != 5) {
+      <div class="cube-value">
+        @if (latestVal.name) {
+          <span class="value-label">{{latestVal.name}}</span>
+        }
+        @if ((latestVal.numericValue ?? -1) >= 0) {
+          <span class="value-chip">{{latestVal.numericValue}} {{latestVal.unit}}</span>
+        }
+        @if (latestVal.stringValue) {
+          <span class="value-chip">{{latestVal.stringValue}}</span>
+        }
+      </div>
+    }
+    <!-- iotype -1: String + Numeric input with SEND -->
+    @if (iotype===-1) {
+      <div class="iotype-container">
+        <div class="iotype-controls">
+          <mat-form-field class="string-input">
+            <mat-label>String value</mat-label>
+            <input matInput placeholder="String value" value={{stringvalue}} #stringInput>
+          </mat-form-field>
+          <mat-form-field class="string-input">
+            <mat-label>Numeric value</mat-label>
+            <input matInput type="number" placeholder="0" value={{numericvalue}} #numericInput>
+          </mat-form-field>
+        </div>
+        <div class="iotype-buttons">
+          <button class="basic-send" (click)="send(stringInput.value, numericInput.value)">SEND</button>
+        </div>
+      </div>
+    }
+    <!-- iotype 0: Slider + ON/OFF -->
+    @if (iotype===0) {
+      <div class="iotype-container">
+        <div class="iotype-controls">
+          <input type="range" class="linearActuator" min={{minValue}} max={{maxValue}} value={{latestVal?.numericValue}} (input)="onSliderChange(linearActuator.value)" #linearActuator/>
+        </div>
+        <div class="iotype-buttons">
+          <button class="onButton" (click)="onButtonClick()">ON</button>
+          <button class="offButton" (click)="offbuttonClick()">OFF</button>
+        </div>
+      </div>
+    }
+    <!-- iotype 1: ON/OFF only -->
+    @if (iotype===1) {
+      <div class="iotype-container">
+        <div class="iotype-controls"></div>
+        <div class="iotype-buttons">
+          <button class="onButton" (click)="onButtonClick()">ON</button>
+          <button class="offButton" (click)="offbuttonClick()">OFF</button>
+        </div>
+      </div>
+    }
+    <!-- iotype 2: Trigger button -->
+    @if (iotype===2) {
+      <div class="iotype-container">
+        <div class="iotype-controls"></div>
+        <div class="iotype-buttons">
+          <button class="triggerButton" (click)="triggerButtonClick()">CLICK</button>
+        </div>
+      </div>
+    }
+    <!-- iotype 3: Color picker + ON/OFF -->
+    @if (iotype===3) {
+      <div class="iotype-container">
+        <div class="iotype-controls">
+          <input class="color-input" [style.border-color]="latestVal?.stringValue" type="color" value="{{stringvalue}}" (input)="onColorChange(colorInput.value)" #colorInput/>
+        </div>
+        <div class="iotype-buttons">
+          <button class="onButton" (click)="onButtonClick()">ON</button>
+          <button class="offButton" (click)="offbuttonClick()">OFF</button>
+        </div>
+      </div>
+    }
+    <!-- iotype 4: Dual slider + ON/OFF -->
+    @if (iotype===4) {
+      <div class="iotype-container">
+        <div class="iotype-controls">
+          <input type="range" class="linearActuator" min={{minValue}} max={{maxValue}} value={{latestVal?.numericValue}} (input)="onSliderChange(linearActuator.value)" #linearActuator/>
+          <input type="range" class="linearActuator" min=2000 max=10000 (input)="onCCT(cctActuator.value)" #cctActuator/>
+        </div>
+        <div class="iotype-buttons">
+          <button class="onButton" (click)="onButtonClick()">ON</button>
+          <button class="offButton" (click)="offbuttonClick()">OFF</button>
+        </div>
+      </div>
+    }
+    <!-- iotype 5: Cover - up / stop / down over two actuators (this one = up, CoverDown metadata = down) -->
+    @if (iotype===5) {
+      <div class="iotype-container">
+        <div class="iotype-controls">
+          <div class="cube-value">
+            <span class="value-chip">{{ coverDirection === 'up' ? 'Opening' : coverDirection === 'down' ? 'Closing' : 'Stopped' }}</span>
+            @if (!coverDownActuatorId) {
+              <span class="value-label">CoverDown metadata missing</span>
+            }
+          </div>
+        </div>
+        <div class="iotype-buttons">
+          <button class="coverButton" [class.active]="coverDirection === 'up'" (click)="$event.stopPropagation(); coverUp()" aria-label="Up">
+            <mat-icon>keyboard_arrow_up</mat-icon>
+          </button>
+          <button class="coverButton coverStop" (click)="$event.stopPropagation(); coverStop()" aria-label="Stop">
+            <mat-icon>stop</mat-icon>
+          </button>
+          <button class="coverButton" [class.active]="coverDirection === 'down'" [disabled]="!coverDownActuatorId" (click)="$event.stopPropagation(); coverDown()" aria-label="Down">
+            <mat-icon>keyboard_arrow_down</mat-icon>
+          </button>
+        </div>
+      </div>
+    }
   </div>
-</div>
+}
+
+<!-- Compact form (map dashboard): the chip toggles ON/OFF and its lit border shows the state;
+levels, colours, cover directions and the like are in a radial menu around the chip. -->
+@if (compact) {
+  <div class="pin">
+    <button class="pin-face" [class.lit]="pinLit" [class.round]="pinNumber === null"
+      [style.--pin-accent]="pinAccent"
+      [matTooltip]="displayName" matTooltipShowDelay="400" [matTooltipDisabled]="menu.isOpen"
+      (click)="onPinClick()" (contextmenu)="!params?.editable && menu.contextMenu($event)"
+      (pointerdown)="!params?.editable && menu.pressStart($event)" (pointerup)="menu.pressEnd()" (pointerleave)="menu.pressEnd()" (pointercancel)="menu.pressEnd()">
+      @if (pinIcon) {
+        <img [src]="pinIcon" class="pin-icon" alt="">
+      } @else {
+        @if (iotype === IOType.Color) {
+          <span class="pin-swatch" [style.background-color]="latestColor ?? 'transparent'"></span>
+        } @else {
+          @if (pinNumber === null) {
+            <mat-icon>{{ pinMaterialIcon }}</mat-icon>
+          }
+        }
+      }
+      @if (pinNumber !== null) {
+        <span>{{ pinNumber }}@if (latestVal?.unit) {
+          <span class="pin-unit">{{ latestVal?.unit }}</span>
+        }</span>
+      }
+    </button>
+    @if (hasKnob) {
+      <button class="pin-knob" aria-label="More" (click)="onKnobClick()">
+        <mat-icon>more_horiz</mat-icon>
+      </button>
+    }
+    @if (params?.editable) {
+      <div class="pin-caption">{{ displayName }}</div>
+    }
+    @if (menu.isOpen) {
+      <div class="radial-menu"
+        [style.--radial-r]="ringRadius(iotype === IOType.Color ? 9 : 6)">
+        <div class="radial-ring"></div>
+        <div class="radial-panel">
+          <div class="radial-panel-title">{{ displayName }}</div>
+          @if (iotype === IOType.Linear || iotype === IOType.CCT) {
+            <label>Level {{ latestVal?.numericValue }} {{ latestVal?.unit }}</label>
+            <input type="range" [min]="minValue" [max]="maxValue" [value]="latestVal?.numericValue ?? minValue"
+              (change)="onSliderChange(level.value)" #level>
+          }
+          @if (iotype === IOType.CCT) {
+            <label>Colour temperature</label>
+            <input type="range" min="2000" max="10000" (change)="onCCT(cct.value)" #cct>
+          }
+          @if (iotype === IOType.Cover) {
+            <div class="radial-row">
+              <span>Status</span>
+              <b>{{ coverDirection === 'up' ? 'Opening' : coverDirection === 'down' ? 'Closing' : 'Stopped' }}</b>
+            </div>
+          }
+          @if (iotype === IOType.Cover && !coverDownActuatorId) {
+            <div class="radial-row">CoverDown metadata missing</div>
+          }
+          @if (iotype === IOType.Undefined) {
+            <input type="text" placeholder="String value" [value]="stringvalue" #stringInput>
+            <input type="number" placeholder="Numeric value" [value]="numericvalue ?? ''" #numericInput>
+            <button class="radial-send" (click)="send(stringInput.value, numericInput.value)">SEND</button>
+          }
+          @if (latestVal?.stringValue && iotype !== IOType.Color && iotype !== IOType.Cover) {
+            <div class="radial-panel-text">{{ latestVal?.stringValue }}</div>
+          }
+        </div>
+        <!-- Dimmer: off / 25 / 50 / 75 % / max -->
+        @if (iotype === IOType.Linear || iotype === IOType.CCT) {
+          <button class="radial-item danger" [class.active]="!isOn" [style.--a]="ringAngle(0, 6)" matTooltip="Off" (click)="offbuttonClick()">
+            <mat-icon>power_settings_new</mat-icon>
+          </button>
+          @for (share of levels; track share; let i = $index) {
+            <button class="radial-item"
+              [class.active]="isOn && latestVal?.numericValue === levelValue(share)"
+              [style.--a]="ringAngle(i + 1, 6)" (click)="setLevel(levelValue(share))">
+              {{ share * 100 }}%
+            </button>
+          }
+          <button class="radial-item" [class.active]="latestVal?.numericValue === maxValue" [style.--a]="ringAngle(4, 6)" matTooltip="Max" (click)="onButtonClick()">
+            <mat-icon>brightness_high</mat-icon>
+          </button>
+          @if (device) {
+            <button class="radial-item" [style.--a]="ringAngle(5, 6)" matTooltip="Device" (click)="pinSource()">
+              <mat-icon>device_hub</mat-icon>
+            </button>
+          }
+        }
+        <!-- Colour light: presets, own colour, off -->
+        @if (iotype === IOType.Color) {
+          @for (color of presetColors; track color; let i = $index) {
+            <button class="radial-item swatch"
+              [class.active]="isOn && latestColor?.toLowerCase() === color"
+              [style.background-color]="color" [style.--a]="ringAngle(i, 9)" (click)="onColorChange(color)" [attr.aria-label]="color">
+            </button>
+          }
+          <label class="radial-item" [style.--a]="ringAngle(6, 9)" matTooltip="Own colour">
+            <mat-icon>palette</mat-icon>
+            <input type="color" [value]="latestColor ?? '#ffffff'" (change)="onColorChange(colorPick.value)" #colorPick>
+          </label>
+          <button class="radial-item danger" [class.active]="!isOn" [style.--a]="ringAngle(7, 9)" matTooltip="Off" (click)="offbuttonClick()">
+            <mat-icon>power_settings_new</mat-icon>
+          </button>
+          @if (device) {
+            <button class="radial-item" [style.--a]="ringAngle(8, 9)" matTooltip="Device" (click)="pinSource()">
+              <mat-icon>device_hub</mat-icon>
+            </button>
+          }
+        }
+        <!-- Cover: up above, down below, stop on the right -->
+        @if (iotype === IOType.Cover) {
+          <button class="radial-item" [class.active]="coverDirection === 'up'" [style.--a]="-90" matTooltip="Up" (click)="coverUp()">
+            <mat-icon>keyboard_arrow_up</mat-icon>
+          </button>
+          <button class="radial-item danger" [style.--a]="0" matTooltip="Stop" (click)="coverStop()">
+            <mat-icon>stop</mat-icon>
+          </button>
+          <button class="radial-item" [class.active]="coverDirection === 'down'" [disabled]="!coverDownActuatorId" [style.--a]="90" matTooltip="Down" (click)="coverDown()">
+            <mat-icon>keyboard_arrow_down</mat-icon>
+          </button>
+          @if (device) {
+            <button class="radial-item" [style.--a]="180" matTooltip="Device" (click)="pinSource()">
+              <mat-icon>device_hub</mat-icon>
+            </button>
+          }
+        }
+        <!-- Switch: explicit on / off (the chip itself toggles) -->
+        @if (iotype === IOType.Binary) {
+          <button class="radial-item" [class.active]="isOn" [style.--a]="ringAngle(0, 3)" matTooltip="On" (click)="onButtonClick()">ON</button>
+          <button class="radial-item danger" [class.active]="!isOn" [style.--a]="ringAngle(1, 3)" matTooltip="Off" (click)="offbuttonClick()">OFF</button>
+          @if (device) {
+            <button class="radial-item" [style.--a]="ringAngle(2, 3)" matTooltip="Device" (click)="pinSource()">
+              <mat-icon>device_hub</mat-icon>
+            </button>
+          }
+        }
+        <!-- Trigger / free input: only the device link on the ring -->
+        @if (device && (iotype === IOType.Trigger || iotype === IOType.Undefined)) {
+          <button class="radial-item"
+            [style.--a]="90" matTooltip="Device" (click)="pinSource()">
+            <mat-icon>device_hub</mat-icon>
+          </button>
+        }
+      </div>
+    }
+  </div>
+}

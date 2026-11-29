@@ -1,4 +1,4 @@
-import { HostListener, Input, ViewChild } from '@angular/core';
+import { HostListener, Input, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { Component, OnInit } from '@angular/core';
 import { Actuator } from 'src/models/actuator';
 import { AutChangeDestinationComponent } from '../aut-change-destination/aut-change-destination.component';
@@ -20,9 +20,11 @@ interface ActuatorItem {
 }
 
 @Component({
-  selector: 'app-select-destination-actuator-overlay',
-  templateUrl: './select-destination-actuator-overlay.component.html',
-  styleUrls: ['./select-destination-actuator-overlay.component.css']
+    selector: 'app-select-destination-actuator-overlay',
+    templateUrl: './select-destination-actuator-overlay.component.html',
+    styleUrls: ['./select-destination-actuator-overlay.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class SelectDestinationActuatorOverlayComponent implements OnInit {
   @Input() multiselect: boolean = false;

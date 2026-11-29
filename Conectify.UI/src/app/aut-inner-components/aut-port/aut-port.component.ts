@@ -1,11 +1,13 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { PortRule } from 'src/models/Automatization/PortRule';
 
 /** Options of a port of a function - the label its pin carries on the parent board. */
 @Component({
-  selector: 'app-aut-port',
-  templateUrl: './aut-port.component.html',
-  styleUrls: ['./aut-port.component.css']
+    selector: 'app-aut-port',
+    templateUrl: './aut-port.component.html',
+    styleUrls: ['./aut-port.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutPortComponent implements OnInit {
   @Input() Rule?: PortRule;

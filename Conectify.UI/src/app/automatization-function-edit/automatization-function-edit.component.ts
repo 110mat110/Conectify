@@ -1,13 +1,15 @@
-import { Component, Inject, inject } from '@angular/core';
+import { Component, Inject, inject, ChangeDetectionStrategy } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { FunctionModel } from 'src/models/Automatization/FunctionModel';
 import { BefetchAutomatizationService } from '../befetch-automatization.service';
 
 /** Name and note of a function. Ports are added on the board of the function itself. */
 @Component({
-  selector: 'app-automatization-function-edit',
-  templateUrl: './automatization-function-edit.component.html',
-  styleUrl: './automatization-function-edit.component.css'
+    selector: 'app-automatization-function-edit',
+    templateUrl: './automatization-function-edit.component.html',
+    styleUrl: './automatization-function-edit.component.css',
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutomatizationFunctionEditComponent {
   name: string = '';

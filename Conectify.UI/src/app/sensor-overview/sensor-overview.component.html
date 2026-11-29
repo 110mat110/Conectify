@@ -1,8 +1,14 @@
-<div *ngIf="sensors" class="cube-grid">
-  <ng-container *ngFor="let sensor of sensors">
-    <app-sensor-cube *ngIf="sensor.visible" [sensorInput]="sensor"></app-sensor-cube>
-  </ng-container>
-</div>
-<div *ngIf="!sensors" style="padding: 24px; color: var(--color-text-muted);">
-  No sensors found.
-</div>
+@if (sensors) {
+  <div class="cube-grid">
+    @for (sensor of sensors; track sensor) {
+      @if (sensor.visible) {
+        <app-sensor-cube [sensorInput]="sensor"></app-sensor-cube>
+      }
+    }
+  </div>
+}
+@if (!sensors) {
+  <div style="padding: 24px; color: var(--color-text-muted);">
+    No sensors found.
+  </div>
+}

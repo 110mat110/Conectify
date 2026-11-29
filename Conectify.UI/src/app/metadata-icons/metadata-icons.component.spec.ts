@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureAppTestBed } from 'src/testing/app-testing';
 
 import { MetadataIconsComponent } from './metadata-icons.component';
 
@@ -7,10 +8,7 @@ describe('MetadataIconsComponent', () => {
   let fixture: ComponentFixture<MetadataIconsComponent>;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ MetadataIconsComponent ]
-    })
-    .compileComponents();
+    await configureAppTestBed();
   });
 
   beforeEach(() => {

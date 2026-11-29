@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, ViewContainerRef } from '@angular/core';
+import { Component, Input, OnInit, ViewContainerRef, ChangeDetectionStrategy } from '@angular/core';
 import { UserInputRule } from 'src/models/Automatization/UserInputRule';
 import { MatDialog } from '@angular/material/dialog';
 import { Actuator } from 'src/models/actuator';
@@ -7,9 +7,11 @@ import { MessagesService } from 'src/app/messages.service';
 import { SelectDestinationActuatorOverlayComponent } from 'src/app/select-destination-actuator-overlay/select-destination-actuator-overlay.component';
 
 @Component({
-  selector: 'app-aut-user-input',
-  templateUrl: './aut-user-input.component.html',
-  styleUrls: ['./aut-user-input.component.css']
+    selector: 'app-aut-user-input',
+    templateUrl: './aut-user-input.component.html',
+    styleUrls: ['./aut-user-input.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class AutUserInputComponent implements OnInit {
   @Input() Rule?: UserInputRule;

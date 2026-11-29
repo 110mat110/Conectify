@@ -1,0 +1,23 @@
+
+.type-switch {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.type-switch button.selected {
+  border-color: var(--color-accent) !important;
+  background-color: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+
+.map-upload {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-error {
+  color: var(--color-danger);
+  font-size: 12px;
+}

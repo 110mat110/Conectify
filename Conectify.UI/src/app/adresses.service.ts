@@ -199,6 +199,10 @@ export class AdressesService {
     return this.dashboardURL + "dashboard/"+ idDashboard + "/device";
   }
 
+  dashboardMap(dashboardId: string){
+    return this.dashboardURL + "dashboard/" + dashboardId + "/map";
+  }
+
   removeDashboardDevice(dashboardId: string, deviceId: string){
     return this.dashboardURL + "dashboard/"+ dashboardId + "/device/" + deviceId;
   }
