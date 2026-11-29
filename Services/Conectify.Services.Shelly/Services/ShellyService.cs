@@ -1,6 +1,7 @@
 ﻿using Conectify.Services.Library;
 using Conectify.Services.Shelly.Models;
 using Conectify.Shared.Library;
+using Conectify.Shared.Library.Models.Services;
 using Conectify.Shared.Library.Models.Websocket;
 using Newtonsoft.Json;
 using System.Diagnostics;
@@ -17,7 +18,7 @@ public interface IShellyService
     Task SendValueToShelly(Database.Models.Values.Event action);
 }
 
-public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IServicesWebsocketClient websocketClient, ILogger<ShellyService> logger) : IShellyService
+public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IServicesWebsocketClient websocketClient, IConnectorService connectorService, ILogger<ShellyService> logger) : IShellyService
 {
     private static readonly string[] SupportedEvents = ["double_push", "triple_push", "long_push", "single_push", "btn_down"];
 
@@ -163,6 +164,8 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
                 shelly.Record(status, source, remoteIp);
                 await WebsocketStateInput(status, shelly);
             }
+
+            await SyncCoverMetadata(shelly);
         }
         else
         {
@@ -273,6 +276,11 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             }
         }
 
+        if (message.Params.Cover0?.State is not null)
+        {
+            await SendCoverState(message.Params.Cover0.State, shelly);
+        }
+
         if (message.Params.events is not null && message.Params.events.Length != 0 && SupportedEvents.Contains(message.Params.events[0].@event))
         {
             var input = message.Params.events[0]?.id;
@@ -306,6 +314,39 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             var measuredPower = message.Params?.Pm0?.apower;
             await SendPower(measuredPower, shelly.Shelly.Powers[0].SensorId);
         }
+    }
+
+    /// <summary>
+    /// In cover mode SW-0 stands for "up" (open) and SW-1 for "down" (close): the running direction reads 100,
+    /// the other one 0, and both read 0 once the cover stands still.
+    /// </summary>
+    private async Task SendCoverState(string state, ShellyDeviceCacheItem shelly)
+    {
+        if (shelly.Shelly.Switches.Count < 2)
+        {
+            return;
+        }
+
+        var motion = ShellyDeviceCacheItem.ToMotion(state);
+        await SendDirection(shelly.Shelly.Switches[CoverUpChannel].SensorId, motion == CoverMotion.Opening);
+        await SendDirection(shelly.Shelly.Switches[CoverDownChannel].SensorId, motion == CoverMotion.Closing);
+    }
+
+    private async Task SendDirection(Guid sensorId, bool running)
+    {
+        var value = new WebsocketEvent()
+        {
+            Id = Guid.NewGuid(),
+            Name = "Cover",
+            NumericValue = running ? 100 : 0,
+            StringValue = "",
+            TimeCreated = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
+            Unit = "%",
+            SourceId = sensorId,
+            Type = Constants.Events.Value,
+        };
+
+        await websocketClient.SendMessageAsync(value);
     }
 
     private async Task SendPower(float? pwr, Guid sensorId)
@@ -377,6 +418,9 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             // The reply also carries wifi.sta_ip - the address the dashboard links to, which the
             // socket cannot supply because in Docker that is only the NAT address.
             await SendMessage(source, "Shelly.GetStatus", null);
+
+            // GetDeviceInfo of a 2PM carries its profile, so the mode may be known already.
+            await SyncCoverMetadata(device);
         }
         else
         {
@@ -458,10 +502,127 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
 
         var target = shelly.Shelly.Switches.First(x => x.ActuatorId == evnt.DestinationId);
 
-        await SendMessage(shelly.ShellyId, "Switch.Set", new { id = target.ShellyId, on = evnt.NumericValue != 0 });
+        if (shelly.IsCover)
+        {
+            await SendCoverCommand(shelly, target.ShellyId, evnt.NumericValue != 0);
+        }
+        else
+        {
+            await SendMessage(shelly.ShellyId, "Switch.Set", new { id = target.ShellyId, on = evnt.NumericValue != 0 });
+        }
 
         sw.Stop();
         cache.ProcessOutbandDuration(sw.Elapsed);
+    }
+
+    /// <summary>
+    /// SW-0 opens (up), SW-1 closes (down). A non-zero value starts that direction - the device itself reverses a
+    /// cover that is running the other way. Zero stops the cover, unless it is known to run the other way: the UI
+    /// zeroes the old direction when the opposite one is pressed, and that must not stop the new movement.
+    /// </summary>
+    private async Task SendCoverCommand(ShellyDeviceCacheItem shelly, int channel, bool run)
+    {
+        if (channel is not (CoverUpChannel or CoverDownChannel))
+        {
+            logger.LogWarning("Shelly {id} is in cover mode, SW-{channel} has no meaning there", shelly.ShellyId, channel);
+            return;
+        }
+
+        var up = channel == CoverUpChannel;
+
+        if (run)
+        {
+            shelly.CoverMotion = up ? CoverMotion.Opening : CoverMotion.Closing;
+            await SendMessage(shelly.ShellyId, up ? "Cover.Open" : "Cover.Close", new { id = 0 });
+            return;
+        }
+
+        var otherDirection = up ? CoverMotion.Closing : CoverMotion.Opening;
+        if (shelly.CoverMotion == otherDirection)
+        {
+            logger.LogDebug("Shelly {id} runs {motion}, ignoring stop of SW-{channel}", shelly.ShellyId, shelly.CoverMotion, channel);
+            return;
+        }
+
+        shelly.CoverMotion = CoverMotion.Stopped;
+        await SendMessage(shelly.ShellyId, "Cover.Stop", new { id = 0 });
+    }
+
+    private const int CoverUpChannel = 0;
+    private const int CoverDownChannel = 1;
+
+    private const string IoTypeMetadata = "IOType";
+    private const string CoverDownMetadata = Constants.Metadatas.CoverDown;
+    private static readonly TimeSpan MetadataSyncRetry = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan MetadataSyncTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Shapes the 2PM's actuators after the mode it runs in, through the same metadata a person would set by hand:
+    /// in cover mode SW-0 gets IOType "Cover" and CoverDown = SW-1, so the UI shows one up/stop/down control. Back in
+    /// switch mode only an IOType "Cover" is turned back into "Binary" - a type set by hand is left alone. Runs once
+    /// per mode change (and once after this service starts), only writes what differs.
+    /// </summary>
+    private async Task SyncCoverMetadata(ShellyDeviceCacheItem shelly)
+    {
+        if (shelly.Shelly is not Models.Shelly.Shelly2PMG3 || shelly.Shelly.Switches.Count < 2 || !shelly.ModeKnown)
+        {
+            return;
+        }
+
+        var isCover = shelly.IsCover;
+        if (shelly.MetadataSyncedForCover == isCover || DateTimeOffset.Now - shelly.LastMetadataSyncFailure < MetadataSyncRetry)
+        {
+            return;
+        }
+
+        var up = shelly.Shelly.Switches[CoverUpChannel].ActuatorId;
+        var down = shelly.Shelly.Switches[CoverDownChannel].ActuatorId;
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(MetadataSyncTimeout);
+            var metadata = (await connectorService.LoadActuatorMetadata(up, timeout.Token)).ToList();
+            var ioType = metadata.FirstOrDefault(m => m.Name == IoTypeMetadata)?.StringValue;
+
+            List<Tuple<Guid, MetadataServiceConnector>> toSend = [];
+            if (isCover)
+            {
+                if (ioType != "Cover")
+                {
+                    toSend.Add(new(up, new MetadataServiceConnector { MetadataName = IoTypeMetadata, StringValue = "Cover", MinVal = 0, MaxVal = 100 }));
+                }
+
+                var coverDown = metadata.FirstOrDefault(m => m.MetadataId == Constants.Metadatas.CoverDownMetadata || m.Name == CoverDownMetadata)?.StringValue;
+                if (!Guid.TryParse(coverDown, out var linked) || linked != down)
+                {
+                    toSend.Add(new(up, new MetadataServiceConnector { MetadataName = CoverDownMetadata, StringValue = down.ToString() }));
+                }
+            }
+            else if (ioType == "Cover")
+            {
+                toSend.Add(new(up, new MetadataServiceConnector { MetadataName = IoTypeMetadata, StringValue = "Binary", MinVal = 0, MaxVal = 100 }));
+            }
+
+            if (toSend.Count > 0 && !await connectorService.SendMetadataForActuator(toSend, timeout.Token))
+            {
+                logger.LogWarning("Shelly {id}: actuator metadata for {mode} mode were not fully written{hint}", shelly.ShellyId,
+                    isCover ? "cover" : "switch", isCover ? " - does the CoverDown metadata type exist and is it exclusive?" : "");
+                shelly.LastMetadataSyncFailure = DateTimeOffset.Now;
+                return;
+            }
+
+            shelly.MetadataSyncedForCover = isCover;
+            shelly.LastMetadataSyncFailure = DateTimeOffset.MinValue;
+            if (toSend.Count > 0)
+            {
+                logger.LogInformation("Shelly {id}: actuator metadata set for {mode} mode", shelly.ShellyId, isCover ? "cover" : "switch");
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Shelly {id}: syncing actuator metadata failed, retrying later", shelly.ShellyId);
+            shelly.LastMetadataSyncFailure = DateTimeOffset.Now;
+        }
     }
 
     private static float? CalculatePower(float? aenergy)

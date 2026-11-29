@@ -74,9 +74,19 @@ else
                     <dd>@FormatAge(shelly.LastSeen)</dd>
                 </dl>
 
-                @if (!shelly.SwitchOutputs.IsEmpty || !shelly.MeterPower.IsEmpty)
+                @if (!shelly.SwitchOutputs.IsEmpty || !shelly.MeterPower.IsEmpty || shelly.IsCover)
                 {
                     <div class="chips">
+                        @if (shelly.IsCover)
+                        {
+                            <span class="chip @(shelly.CoverState is "opening" or "closing" ? "chip-on" : "chip-off")">
+                                COVER @(shelly.CoverState ?? "?")
+                                @if (shelly.CoverPosition is not null)
+                                {
+                                    <span class="chip-val">@shelly.CoverPosition %</span>
+                                }
+                            </span>
+                        }
                         @foreach (var sw in shelly.SwitchOutputs.OrderBy(x => x.Key))
                         {
                             <span class="chip @(sw.Value ? "chip-on" : "chip-off")">

@@ -195,6 +195,45 @@ mat-label {
   box-shadow: 0 2px 8px rgba(58, 134, 255, 0.2);
 }
 
+/* Cover: up / stop / down */
+.coverButton {
+  color: var(--color-text-primary) !important;
+  background-color: var(--color-bg-elevated);
+  border: none !important;
+  border-bottom: solid 3px var(--color-accent) !important;
+  border-radius: var(--radius-sm) !important;
+  height: 38px;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.coverButton.coverStop {
+  border-bottom-color: var(--color-danger) !important;
+}
+
+.coverButton:hover:not(:disabled) {
+  background-color: var(--color-accent-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 2px 8px rgba(58, 134, 255, 0.2);
+}
+
+/* The direction that is running stays lit until STOP or the opposite direction */
+.coverButton.active {
+  background-color: var(--color-accent-subtle);
+  border-bottom-color: var(--color-success) !important;
+  box-shadow: 0 0 8px rgba(56, 176, 0, 0.35);
+}
+
+.coverButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* Slider styling */
 .linearActuator {
   width: 100%;

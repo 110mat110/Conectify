@@ -20,6 +20,7 @@ public static class DependencyInjectionExtensions
         services.AddTransient<IMetadataService, MetadataService>();
         services.AddSingleton<Configuration>();
         services.AddTransient<IHttpFactory, HttpFactory>();
+        services.AddTransient<IUiCacheNotifier, UiCacheNotifier>();
         services.AddSingleton<IDeviceStatusService, DeviceStatusService>();
         services.AddTransient<IUpdateService, UpdateService>();
         services.AddTransient<UserService>();

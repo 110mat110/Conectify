@@ -15,6 +15,9 @@ public interface IDeviceMetadataCachingService
     string GetDeviceName(Guid deviceId);
     Guid GetSensorDeviceId(Guid sensorId);
     Guid GetActuatorDeviceId(Guid actuatorId);
+
+    /// <summary>Reloads names and metadata from the database now instead of waiting for the periodic refresh.</summary>
+    void Refresh();
 }
 
 public class DeviceMetadataCachingService : IDeviceMetadataCachingService, IDisposable
@@ -37,6 +40,8 @@ public class DeviceMetadataCachingService : IDeviceMetadataCachingService, IDisp
         Reload();
         _refreshTimer = new Timer(_ => Reload(), null, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(10));
     }
+
+    public void Refresh() => Reload();
 
     private void Reload()
     {

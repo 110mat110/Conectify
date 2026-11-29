@@ -54,10 +54,11 @@ public class DeviceControllerBase<TApi>(ILogger<DeviceControllerBase<TApi>> logg
     }
 
     [HttpPost("metadata")]
-    public async Task<IActionResult> AddMetadata(ApiMetadataConnector metadata, CancellationToken ct = default)
+    public async Task<IActionResult> AddMetadata(ApiMetadataConnector metadata, [FromServices] IUiCacheNotifier uiCache, CancellationToken ct = default)
     {
         if (await service.AddMetadata(metadata, ct))
         {
+            await uiCache.MetadataChanged(ct);
             return Ok();
         }
         return BadRequest();

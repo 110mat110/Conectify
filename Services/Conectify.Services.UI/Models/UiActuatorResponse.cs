@@ -17,11 +17,16 @@ public record UiActuatorResponse
 
     public UiValue? Latest { get; init; }
 
-    /// <summary>Parsed control type: -1 Undefined, 0 Linear, 1 Binary, 2 Trigger, 3 Color, 4 CCT.</summary>
+    /// <summary>Parsed control type: -1 Undefined, 0 Linear, 1 Binary, 2 Trigger, 3 Color, 4 CCT, 5 Cover.</summary>
     public int IoType { get; init; } = -1;
     public float MinValue { get; init; }
     public float MaxValue { get; init; }
     public float MetadataValue { get; init; }
+
+    /// <summary>Cover only: this actuator drives "up", these drive "down" (from the CoverDown metadata).</summary>
+    public Guid? CoverDownActuatorId { get; init; }
+    public Guid? CoverDownSensorId { get; init; }
+    public UiValue? CoverDownLatest { get; init; }
 
     public IEnumerable<UiIcon> Icons { get; init; } = [];
 }

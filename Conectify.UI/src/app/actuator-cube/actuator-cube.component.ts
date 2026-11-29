@@ -36,6 +36,12 @@ export class ActuatorCubeComponent implements OnInit {
   minValue: number = 0;
   metadataValue: number = 0;
 
+  // Cover: this actuator drives "up", coverDownActuatorId drives "down" (CoverDown metadata).
+  private static readonly CoverDownMetadataId = "0549250b-9e19-4c31-8d0f-ef6143eafdaa";
+  coverDownActuatorId?: string;
+  coverDownSensorId?: string;
+  coverDownVal?: UiValue;
+
   constructor(public messenger: MessagesService, private websocketService: WebsocketService, private be: BEFetcherService, public overlay: Overlay, public viewContainerRef: ViewContainerRef, private output: OutputCreatorService, private router: Router  ){}
 
   ngOnInit(): void {
@@ -47,6 +53,9 @@ export class ActuatorCubeComponent implements OnInit {
     if(id && this.actuator?.sensorId && id == this.actuator?.sensorId){
       this.messenger.addMessage("Got value from ws:");
       this.setLatestVal(msg, "websocket");
+    }
+    if (id && this.coverDownSensorId && id == this.coverDownSensorId) {
+      this.coverDownVal = msg;
     }
   }
 
@@ -84,6 +93,9 @@ export class ActuatorCubeComponent implements OnInit {
     this.maxValue = preloaded.maxValue;
     this.metadataValue = preloaded.metadataValue;
     this.showName = preloaded.showName ?? undefined;
+    this.coverDownActuatorId = preloaded.coverDownActuatorId ?? undefined;
+    this.coverDownSensorId = preloaded.coverDownSensorId ?? undefined;
+    this.coverDownVal = preloaded.coverDownLatest ?? undefined;
     if (this.actuatorId) {
       this.actuatorId.visible = preloaded.visible;
     }
@@ -155,9 +167,43 @@ export class ActuatorCubeComponent implements OnInit {
 
   sendn(stringValue: string, numericValue: number): void {
     if (this.actuator) {
-      let action = this.output.createBaseAction(this.actuator?.id, numericValue, stringValue, "");
-      this.websocketService.SendMessage(action);
+      this.sendTo(this.actuator.id, stringValue, numericValue);
     }
+  }
+
+  private sendTo(actuatorId: string, stringValue: string, numericValue: number): void {
+    let action = this.output.createBaseAction(actuatorId, numericValue, stringValue, "");
+    this.websocketService.SendMessage(action);
+  }
+
+  // Cover: a direction holds until STOP or the opposite direction is pressed - that one zeroes the old
+  // direction first, so two relays never run against each other.
+  private get coverRunValue(): number {
+    return this.maxValue > this.minValue ? this.maxValue : 100;
+  }
+
+  get coverDirection(): 'up' | 'down' | 'stopped' {
+    if ((this.latestVal?.numericValue ?? this.minValue) > this.minValue) return 'up';
+    if ((this.coverDownVal?.numericValue ?? this.minValue) > this.minValue) return 'down';
+    return 'stopped';
+  }
+
+  coverUp() {
+    if (!this.actuator) return;
+    if (this.coverDownActuatorId) this.sendTo(this.coverDownActuatorId, "", this.minValue);
+    this.sendTo(this.actuator.id, "", this.coverRunValue);
+  }
+
+  coverDown() {
+    if (!this.actuator || !this.coverDownActuatorId) return;
+    this.sendTo(this.actuator.id, "", this.minValue);
+    this.sendTo(this.coverDownActuatorId, "", this.coverRunValue);
+  }
+
+  coverStop() {
+    if (!this.actuator) return;
+    this.sendTo(this.actuator.id, "", this.minValue);
+    if (this.coverDownActuatorId) this.sendTo(this.coverDownActuatorId, "", this.minValue);
   }
 
   send(stringvalue: string, numericValue: string): void {
@@ -185,6 +231,15 @@ export class ActuatorCubeComponent implements OnInit {
     var nameMetadata = this.metadatas.find(x => x.name === "Name");
     if (nameMetadata) {
       this.showName = nameMetadata.stringValue;
+    }
+
+    var coverDownMetadata = this.metadatas.find(x => x.metadataId === ActuatorCubeComponent.CoverDownMetadataId || x.name === "CoverDown");
+    if (this.iotype === IOType.Cover && coverDownMetadata?.stringValue) {
+      this.coverDownActuatorId = coverDownMetadata.stringValue;
+      this.be.getActuatorDetail(coverDownMetadata.stringValue).subscribe(down => {
+        this.coverDownSensorId = down.sensorId;
+        this.be.getLatestSensorValue(down.sensorId).subscribe(v => this.coverDownVal = v);
+      });
     }
   }
 }

@@ -6,7 +6,7 @@ namespace Conectify.Server.Controllers;
 
 [Route("api/[controller]")]
 [ApiController]
-public class MetadataController(IMetadataService metadataService) : ControllerBase
+public class MetadataController(IMetadataService metadataService, IUiCacheNotifier uiCache) : ControllerBase
 {
     [HttpGet("all")]
     public async Task<IEnumerable<ApiBasicMetadata>> GetAllMetadataAsync()
@@ -31,6 +31,7 @@ public class MetadataController(IMetadataService metadataService) : ControllerBa
     public async Task<IActionResult> RemoveMetadata(Guid metadataId, Guid deviceId)
     {
         await metadataService.Remove(metadataId, deviceId);
+        await uiCache.MetadataChanged();
         return Ok();
     }
 
@@ -38,6 +39,7 @@ public class MetadataController(IMetadataService metadataService) : ControllerBa
     public async Task<IActionResult> Remove(Guid Id)
     {
         await metadataService.Remove(Id);
+        await uiCache.MetadataChanged();
         return Ok();
     }
 }

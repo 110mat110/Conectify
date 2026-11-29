@@ -97,6 +97,33 @@ public class ShellyDeviceCacheItem
     /// <summary>Latest power draw (W) per standalone meter channel (pm1 / em).</summary>
     public ConcurrentDictionary<int, float> MeterPower { get; } = new();
 
+    /// <summary>
+    /// The device reported a cover:0 component, so it runs in cover mode - its relays can only be driven through
+    /// Cover.Open / Cover.Close / Cover.Stop, a Switch.Set would be refused.
+    /// </summary>
+    public bool IsCover { get; set; }
+
+    /// <summary>Last state the cover reported (open, closed, opening, closing, stopped, calibrating).</summary>
+    public string? CoverState { get; set; }
+
+    /// <summary>0-100, known only on a calibrated cover.</summary>
+    public int? CoverPosition { get; set; }
+
+    /// <summary>
+    /// Which way the motor runs - set both by what the device reports and by the commands sent to it, so a
+    /// "stop the other direction" that arrives right after a direction change does not stop the new movement.
+    /// </summary>
+    public volatile CoverMotion CoverMotion = CoverMotion.Unknown;
+
+    /// <summary>The device has told us its mode (profile, a switch or a cover component) - until then IsCover is a guess.</summary>
+    public bool ModeKnown { get; private set; }
+
+    /// <summary>The mode the actuator metadata (IOType / CoverDown) were last brought in line with; null = not yet.</summary>
+    public bool? MetadataSyncedForCover { get; set; }
+
+    /// <summary>Keeps a failing metadata sync (server down, CoverDown type missing) from running on every message.</summary>
+    public DateTimeOffset LastMetadataSyncFailure { get; set; } = DateTimeOffset.MinValue;
+
     public bool IsOnline => WebSocket?.State == WebSocketState.Open;
 
     public string DisplayName => string.IsNullOrWhiteSpace(Shelly?.Name) ? ShellyId : Shelly.Name;
@@ -133,6 +160,18 @@ public class ShellyDeviceCacheItem
 
             Ssid = message.Result.Ssid ?? Ssid;
             Rssi = message.Result.Rssi ?? Rssi;
+
+            // Asked on every (re)connect, and switching the profile reboots the device - so this catches a change
+            // of mode before the first status arrives.
+            switch (message.Result.Profile)
+            {
+                case "switch":
+                    EnterSwitchMode();
+                    break;
+                case "cover":
+                    EnterCoverMode();
+                    break;
+            }
         }
 
         var parameters = message.Params;
@@ -171,6 +210,7 @@ public class ShellyDeviceCacheItem
         RecordSwitch(1, parameters.Switch1);
         RecordSwitch(2, parameters.Switch2);
         RecordSwitch(3, parameters.Switch3);
+        RecordCover(parameters.Cover0);
 
         if (parameters.Pm0?.apower is not null)
         {
@@ -183,12 +223,75 @@ public class ShellyDeviceCacheItem
         }
     }
 
+    private void RecordCover(Models.Cover? cover)
+    {
+        if (cover is null)
+        {
+            return;
+        }
+
+        EnterCoverMode();
+        CoverPosition = cover.CurrentPos ?? CoverPosition;
+
+        if (cover.Temperature is not null)
+        {
+            TemperatureC = cover.Temperature.TC;
+        }
+
+        if (cover.State is not null)
+        {
+            CoverState = cover.State;
+            CoverMotion = ToMotion(cover.State);
+        }
+    }
+
+    /// <summary>
+    /// The cache entry outlives the reconnect that follows a profile change, so the state of the previous mode has
+    /// to be dropped - otherwise commands keep going out as Cover.* (or the dashboard keeps showing stale relays).
+    /// </summary>
+    private void EnterSwitchMode()
+    {
+        ModeKnown = true;
+        if (!IsCover)
+        {
+            return;
+        }
+
+        IsCover = false;
+        CoverState = null;
+        CoverPosition = null;
+        CoverMotion = CoverMotion.Unknown;
+    }
+
+    private void EnterCoverMode()
+    {
+        ModeKnown = true;
+        if (IsCover)
+        {
+            return;
+        }
+
+        IsCover = true;
+        SwitchOutputs.Clear();
+        SwitchPower.Clear();
+    }
+
+    public static CoverMotion ToMotion(string state) => state switch
+    {
+        "opening" => CoverMotion.Opening,
+        "closing" => CoverMotion.Closing,
+        _ => CoverMotion.Stopped,
+    };
+
     private void RecordSwitch(int channel, WsSwitch? sw)
     {
         if (sw is null)
         {
             return;
         }
+
+        // A device in cover mode has no switch component - one reporting a switch runs in switch mode.
+        EnterSwitchMode();
 
         // Older firmware reports the relay as "on", newer as "output".
         SwitchOutputs[channel] = sw.Output ?? sw.on;
@@ -204,6 +307,14 @@ public class ShellyDeviceCacheItem
             SwitchPower[channel] = byMinute[0] * 60 / 1000;
         }
     }
+}
+
+public enum CoverMotion
+{
+    Unknown,
+    Stopped,
+    Opening,
+    Closing,
 }
 
 public class ShellyFequentValueCahceItem

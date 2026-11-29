@@ -1,4 +1,5 @@
 using Conectify.Services.UI.Models;
+using Conectify.Shared.Library;
 using Conectify.Shared.Library.Models;
 using Conectify.Shared.Library.Models.Values;
 
@@ -14,12 +15,25 @@ public static class UiCubeMapper
     private const string NameMeta = "Name";
     private const string ThresholdMeta = "Threshold";
     private const string IoTypeMeta = "IOType";
+    private const string CoverDownMeta = Constants.Metadatas.CoverDown;
+
+    public const int CoverIoType = 5;
 
     // Metadata we consume here - excluded from the icon list since it never maps to an icon.
     private static readonly HashSet<string> ControlMeta = new(StringComparer.Ordinal)
     {
-        VisibleMeta, NameMeta, ThresholdMeta, IoTypeMeta,
+        VisibleMeta, NameMeta, ThresholdMeta, IoTypeMeta, CoverDownMeta,
     };
+
+    private static bool IsCoverDown(ApiMetadata m) =>
+        m.MetadataId == Constants.Metadatas.CoverDownMetadata || m.Name == CoverDownMeta;
+
+    /// <summary>
+    /// A cover is two actuators shown as one: the actuator carrying IOType "Cover" drives the "up" direction and its
+    /// CoverDown metadata holds the id of the actuator that drives "down". Null when the metadata is missing or bad.
+    /// </summary>
+    public static Guid? CoverDown(IReadOnlyCollection<ApiMetadata> metadata) =>
+        Guid.TryParse(metadata.FirstOrDefault(IsCoverDown)?.StringValue, out var id) ? id : null;
 
     public static bool IsVisible(IReadOnlyCollection<ApiMetadata> metadata)
     {
@@ -38,7 +52,7 @@ public static class UiCubeMapper
 
     public static List<UiIcon> Icons(IReadOnlyCollection<ApiMetadata> metadata) =>
         metadata
-            .Where(m => !ControlMeta.Contains(m.Name))
+            .Where(m => !ControlMeta.Contains(m.Name) && !IsCoverDown(m))
             .Select(m => new UiIcon { Name = m.Name, StringValue = m.StringValue })
             .ToList();
 
@@ -57,6 +71,7 @@ public static class UiCubeMapper
             "Trigger" => 2,
             "Color" => 3,
             "CCT" => 4,
+            "Cover" => CoverIoType,
             _ => -1,
         };
 

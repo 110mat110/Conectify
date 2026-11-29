@@ -48,7 +48,17 @@ public class UiController(
         var activeActuatorIds = (await historyClient.GetActiveActuatorIds(ct)).ToList();
         if (activeActuatorIds.Count == 0) return [];
 
+        // Cover: the "up" actuator absorbs its "down" partner, which then is not shown on its own.
+        var coverDown = activeActuatorIds
+            .Select(id => (Id: id, Metadata: metadataCache.GetActuatorMetadata(id)))
+            .Where(x => UiCubeMapper.IoType(x.Metadata).IoType == UiCubeMapper.CoverIoType)
+            .Select(x => (x.Id, Down: UiCubeMapper.CoverDown(x.Metadata)))
+            .Where(x => x.Down is not null && x.Down != x.Id)
+            .ToDictionary(x => x.Id, x => x.Down!.Value);
+        var absorbed = coverDown.Values.ToHashSet();
+
         var sensorIds = activeActuatorIds
+            .Concat(absorbed)
             .Select(id => metadataCache.GetActuatorSensorId(id))
             .Where(id => id != Guid.Empty)
             .Distinct()
@@ -66,6 +76,14 @@ public class UiController(
             var metadata = metadataCache.GetActuatorMetadata(id);
             var (ioType, min, max, metaValue) = UiCubeMapper.IoType(metadata);
 
+            Guid? downId = coverDown.TryGetValue(id, out var down) ? down : null;
+            Guid? downSensorId = downId is null ? null : metadataCache.GetActuatorSensorId(downId.Value);
+            ApiEvent? downLatest = null;
+            if (downSensorId is not null)
+            {
+                latestValues.TryGetValue(downSensorId.Value, out downLatest);
+            }
+
             return new UiActuatorResponse
             {
                 Id = id,
@@ -74,15 +92,29 @@ public class UiController(
                 Name = metadataCache.GetActuatorName(id),
                 DeviceName = metadataCache.GetDeviceName(deviceId),
                 ShowName = UiCubeMapper.ShowName(metadata),
-                Visible = UiCubeMapper.IsVisible(metadata),
+                Visible = UiCubeMapper.IsVisible(metadata) && !absorbed.Contains(id),
                 Latest = UiCubeMapper.ToUiValue(latest),
                 IoType = ioType,
                 MinValue = min,
                 MaxValue = max,
                 MetadataValue = metaValue,
+                CoverDownActuatorId = downId,
+                CoverDownSensorId = downSensorId,
+                CoverDownLatest = UiCubeMapper.ToUiValue(downLatest),
                 Icons = UiCubeMapper.Icons(metadata),
             };
         }).ToList();
+    }
+
+    /// <summary>
+    /// Called by the server whenever metadata change, so the cubes reflect them on the next load instead of after the
+    /// periodic cache refresh. Returns once the cache holds the new state.
+    /// </summary>
+    [HttpPost("refresh")]
+    public IActionResult Refresh()
+    {
+        metadataCache.Refresh();
+        return Ok();
     }
 
     [HttpGet("sensor/{sensorId}/values")]

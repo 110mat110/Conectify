@@ -11,7 +11,7 @@
     <app-metadata-icons [metadatas]="icons"></app-metadata-icons>
   </div>
 
-  <div *ngIf="latestVal && iotype != 3" class="cube-value">
+  <div *ngIf="latestVal && iotype != 3 && iotype != 5" class="cube-value">
     <span *ngIf="latestVal.name" class="value-label">{{latestVal.name}}</span>
     <span *ngIf="(latestVal.numericValue ?? -1) >= 0" class="value-chip">{{latestVal.numericValue}} {{latestVal.unit}}</span>
     <span *ngIf="latestVal.stringValue" class="value-chip">{{latestVal.stringValue}}</span>
@@ -82,6 +82,27 @@
     <div class="iotype-buttons">
       <button class="onButton" (click)="onButtonClick()">ON</button>
       <button class="offButton" (click)="offbuttonClick()">OFF</button>
+    </div>
+  </div>
+
+  <!-- iotype 5: Cover - up / stop / down over two actuators (this one = up, CoverDown metadata = down) -->
+  <div *ngIf="iotype===5" class="iotype-container">
+    <div class="iotype-controls">
+      <div class="cube-value">
+        <span class="value-chip">{{ coverDirection === 'up' ? 'Opening' : coverDirection === 'down' ? 'Closing' : 'Stopped' }}</span>
+        <span *ngIf="!coverDownActuatorId" class="value-label">CoverDown metadata missing</span>
+      </div>
+    </div>
+    <div class="iotype-buttons">
+      <button class="coverButton" [class.active]="coverDirection === 'up'" (click)="$event.stopPropagation(); coverUp()" aria-label="Up">
+        <mat-icon>keyboard_arrow_up</mat-icon>
+      </button>
+      <button class="coverButton coverStop" (click)="$event.stopPropagation(); coverStop()" aria-label="Stop">
+        <mat-icon>stop</mat-icon>
+      </button>
+      <button class="coverButton" [class.active]="coverDirection === 'down'" [disabled]="!coverDownActuatorId" (click)="$event.stopPropagation(); coverDown()" aria-label="Down">
+        <mat-icon>keyboard_arrow_down</mat-icon>
+      </button>
     </div>
   </div>
 </div>

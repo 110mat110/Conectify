@@ -35,6 +35,12 @@ public interface IConnectorService
 
     Task<ApiEvent?> LoadLastValue(Guid sensorId, CancellationToken ct = default);
     Task SendMetadataForSensor(List<Tuple<Guid, MetadataServiceConnector>> metadatas, CancellationToken ct = default);
+
+    /// <summary>Metadata of the actuator merged with those of its device, as the server returns them.</summary>
+    Task<IEnumerable<ApiMetadata>> LoadActuatorMetadata(Guid actuatorId, CancellationToken ct = default);
+
+    /// <summary>False when a metadata type is unknown or the server refused a value.</summary>
+    Task<bool> SendMetadataForActuator(List<Tuple<Guid, MetadataServiceConnector>> metadatas, CancellationToken ct = default);
 }
 
 public class ConnectorService(ILogger<ConnectorService> logger, ConfigurationBase configuration, IMapper mapper, IHttpFactory httpProvider) : IConnectorService
@@ -144,7 +150,7 @@ public class ConnectorService(ILogger<ConnectorService> logger, ConfigurationBas
         return await GetAsync<ApiEvent>("{0}/api/sensors/lastValue/" + sensorId.ToString(), ct);
     }
 
-    private async Task PostAsync<T>(T objectToSend, string urlSuffix, CancellationToken ct = default) where T : IApiModel
+    private async Task<bool> PostAsync<T>(T objectToSend, string urlSuffix, CancellationToken ct = default) where T : IApiModel
     {
         var finalURL = string.Format(urlSuffix, configuration.ServerUrl);
         var serializedApiModel = JsonConvert.SerializeObject(objectToSend);
@@ -156,7 +162,8 @@ public class ConnectorService(ILogger<ConnectorService> logger, ConfigurationBas
         {
             Content = new StringContent(serializedApiModel, Encoding.UTF8, "application/json")
         };
-        await client.SendAsync(message, ct);
+        var response = await client.SendAsync(message, ct);
+        return response.IsSuccessStatusCode;
     }
 
     private async Task<TResult?> PostAsync<T, TResult>(T objectToSend, string urlSuffix, CancellationToken ct = default) where T : IApiModel
@@ -192,20 +199,37 @@ public class ConnectorService(ILogger<ConnectorService> logger, ConfigurationBas
 
     public async Task SendMetadataForSensor(List<Tuple<Guid, MetadataServiceConnector>> metadatas, CancellationToken cancellationToken = default)
     {
+        await SendMetadata(metadatas, "{0}/api/sensors/metadata", cancellationToken);
+    }
+
+    public async Task<IEnumerable<ApiMetadata>> LoadActuatorMetadata(Guid actuatorId, CancellationToken ct = default)
+    {
+        return await GetAsync<IEnumerable<ApiMetadata>>("{0}/api/actuators/" + actuatorId + "/metadata", ct) ?? [];
+    }
+
+    public async Task<bool> SendMetadataForActuator(List<Tuple<Guid, MetadataServiceConnector>> metadatas, CancellationToken ct = default)
+    {
+        return await SendMetadata(metadatas, "{0}/api/actuators/metadata", ct);
+    }
+
+    private async Task<bool> SendMetadata(List<Tuple<Guid, MetadataServiceConnector>> metadatas, string url, CancellationToken cancellationToken)
+    {
         var allMetadata = await LoadAllMetadata(cancellationToken);
         if (allMetadata is null || !allMetadata.Any())
         {
             logger.LogError("Cannot load metadatas!");
-            return;
+            return false;
         }
 
+        var allSent = true;
         foreach (var metadata in metadatas)
         {
             var metadataId = allMetadata.FirstOrDefault(x => x.Name.ToLowerInvariant() == metadata.Item2.MetadataName.ToLowerInvariant())?.Id;
 
             if (metadataId is null)
             {
-                logger.LogWarning($"Cannot find metadata {metadata.Item2.MetadataName}");
+                logger.LogWarning("Cannot find metadata {name}", metadata.Item2.MetadataName);
+                allSent = false;
                 continue;
             }
 
@@ -214,7 +238,13 @@ public class ConnectorService(ILogger<ConnectorService> logger, ConfigurationBas
             apiModel.DeviceId = metadata.Item1;
             apiModel.MetadataId = metadataId.Value;
 
-            await PostAsync(apiModel, "{0}/api/sensors/metadata", cancellationToken);
+            if (!await PostAsync(apiModel, url, cancellationToken))
+            {
+                logger.LogWarning("Server refused metadata {name} for {id}", metadata.Item2.MetadataName, metadata.Item1);
+                allSent = false;
+            }
         }
+
+        return allSent;
     }
 }

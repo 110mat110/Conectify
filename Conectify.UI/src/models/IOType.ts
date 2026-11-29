@@ -5,4 +5,5 @@ export enum IOType {
     Trigger,
     Color,
     CCT,
+    Cover,
   }

@@ -43,6 +43,11 @@ public class Result
     public string? Ver { get; set; }
     public string? App { get; set; }
     public bool AuthEn { get; set; }
+
+    /// <summary>
+    /// Shelly.GetDeviceInfo of a device with more profiles (2PM): "switch" or "cover". Missing on single-profile devices.
+    /// </summary>
+    public string? Profile { get; set; }
     public string? AuthDomain { get; set; }
 
     // Carried by a Wifi.GetStatus reply - the device's own LAN address, which is the only
@@ -76,6 +81,12 @@ public class Params
     public Switch? Switch2 { get; set; }
     [JsonProperty("switch:3")]
     public Switch? Switch3 { get; set; }
+
+    /// <summary>
+    /// A 2PM in cover (roller) mode has no switch:0 / switch:1 - both relays become this one component.
+    /// </summary>
+    [JsonProperty("cover:0")]
+    public Cover? Cover0 { get; set; }
     public Sys? Sys { get; set; }
     public Wifi? Wifi { get; set; }
     public Ws? Ws { get; set; }
@@ -164,6 +175,22 @@ public class Switch
     public Temperature? Temperature { get; set; }
 
     public Energy? aenergy { get; set; }
+}
+
+public class Cover
+{
+    public int id { get; set; }
+    public string? Source { get; set; }
+
+    /// <summary>open, closed, opening, closing, stopped, calibrating. Missing in deltas that only carry power.</summary>
+    public string? State { get; set; }
+
+    /// <summary>0-100, only once the cover has been calibrated.</summary>
+    [JsonProperty("current_pos")]
+    public int? CurrentPos { get; set; }
+
+    public float? apower { get; set; }
+    public Temperature? Temperature { get; set; }
 }
 
 public class Energy

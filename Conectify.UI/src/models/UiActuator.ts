@@ -13,5 +13,9 @@ export interface UiActuator {
   minValue: number;
   maxValue: number;
   metadataValue: number;
+  // Cover only: this actuator drives "up", the CoverDown one drives "down".
+  coverDownActuatorId?: string | null;
+  coverDownSensorId?: string | null;
+  coverDownLatest?: UiValue | null;
   icons: UiIcon[];
 }

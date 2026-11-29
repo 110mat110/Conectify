@@ -33,6 +33,10 @@ public static class Constants
         public static Guid CloudMetadata => Guid.Parse("fd247417-9c50-4108-a8ad-f4899268c706");
         public static Guid IOTypeMetada => Guid.Parse("91ec4f43-c247-4cff-8601-2d9c82df05a5");
 
+        /// <summary>On a "Cover" actuator (the "up" direction): StringValue = id of the actuator driving "down".</summary>
+        public const string CoverDown = "CoverDown";
+        public static Guid CoverDownMetadata => Guid.Parse("0549250b-9e19-4c31-8d0f-ef6143eafdaa");
+
         public const string DefaultIOType = "-1";
     }
 }
