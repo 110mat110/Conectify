@@ -9,6 +9,7 @@ using System.Diagnostics.Metrics;
 using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading.Channels;
 
 namespace Conectify.Services.Shelly.Services;
 
@@ -30,6 +31,7 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
     private static readonly TimeSpan FirstIdentifyRetry = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxIdentifyRetry = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan LastValueTimeout = TimeSpan.FromSeconds(10);
 
     // The service is transient, the sockets outlive it - so the locks live with the socket.
     private static readonly ConditionalWeakTable<WebSocket, SemaphoreSlim> SendLocks = new();
@@ -40,7 +42,7 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
         var identifying = KeepAskingUntilIdentified(webSocket, connection.Token);
         try
         {
-            await ReceiveLoop(webSocket, remoteIp);
+            await ReceiveLoop(webSocket, remoteIp, cancellationToken);
         }
         finally
         {
@@ -79,57 +81,116 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
 
     private bool IsIdentified(WebSocket webSocket) => cache.Cache.Values.Any(x => x.WebSocket == webSocket);
 
-    private async Task ReceiveLoop(WebSocket webSocket, string? remoteIp)
+    /// <summary>
+    /// Reads the socket and leaves the messages to <see cref="ProcessMessages"/>, which handles them one by one, in
+    /// order. Reading must not wait for that: a pong is seen only while a receive is pending, and a message can take
+    /// long to handle (10 s per sensor while the server is slow or restarting) - long enough for a device that is
+    /// perfectly fine to miss its pong deadline and be dropped.
+    /// </summary>
+    private async Task ReceiveLoop(WebSocket webSocket, string? remoteIp, CancellationToken cancellationToken)
     {
+        var inbox = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        var processing = ProcessMessages(inbox.Reader, webSocket, remoteIp);
+
         var buffer = new byte[1024 * 4];
         using var payload = new MemoryStream();
-        WebSocketReceiveResult result;
-        do
+        try
         {
-            result = await webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
-
-            if (result.CloseStatus.HasValue)
+            while (true)
             {
-                break;
-            }
+                var result = await webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken);
 
-            payload.Write(buffer, 0, result.Count);
-
-            // A status message can outgrow the buffer. Parsing a single frame would hand the
-            // deserializer truncated JSON and the whole message would be thrown away.
-            if (!result.EndOfMessage)
-            {
-                continue;
-            }
-
-            var message = Encoding.UTF8.GetString(payload.ToArray());
-            payload.SetLength(0);
-
-            var sw = Stopwatch.StartNew();
-            try
-            {
-                var deserialized = JsonConvert.DeserializeObject<ShellyWS>(message, SerializerSettings);
-
-                if (deserialized is not null)
+                if (result.CloseStatus.HasValue)
                 {
-                    logger.LogDebug("RECEIVED: {msg}", message);
-                    await ReadMessage(deserialized, message, webSocket, remoteIp);
+                    logger.LogInformation("Shelly {device} closed its connection", Describe(webSocket, remoteIp));
+                    await webSocket.CloseAsync(result.CloseStatus.Value, result.CloseStatusDescription, CancellationToken.None);
+                    return;
                 }
-            }
-            catch (Exception ex)
-            {
-                logger.LogError("Shelly ws message failed! : {message}", message);
-                logger.LogError(ex, "Shelly message read failed");
-            }
-            finally
-            {
-                sw.Stop();
-                cache.ProcessInboundDuration(sw.Elapsed);
-            }
-        } while (!result.CloseStatus.HasValue);
 
-        await webSocket.CloseAsync(result.CloseStatus.Value, result.CloseStatusDescription, CancellationToken.None);
+                payload.Write(buffer, 0, result.Count);
 
+                // A status message can outgrow the buffer. Parsing a single frame would hand the
+                // deserializer truncated JSON and the whole message would be thrown away.
+                if (!result.EndOfMessage)
+                {
+                    continue;
+                }
+
+                inbox.Writer.TryWrite(Encoding.UTF8.GetString(payload.ToArray()));
+                payload.SetLength(0);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // the service is shutting down
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
+        {
+            // The device went away without a word - no power, no wifi - and stopped answering pings, so the socket
+            // has been aborted. That is what shows the device offline; it takes its entry back when it reconnects.
+            logger.LogWarning("Shelly {device} lost its connection: {message}", Describe(webSocket, remoteIp), WhyLost(ex));
+        }
+        finally
+        {
+            // What did arrive is still handled.
+            inbox.Writer.TryComplete();
+            await processing;
+        }
+    }
+
+    private async Task ProcessMessages(ChannelReader<string> inbox, WebSocket webSocket, string? remoteIp)
+    {
+        await foreach (var message in inbox.ReadAllAsync())
+        {
+            await ProcessMessage(message, webSocket, remoteIp);
+        }
+    }
+
+    private async Task ProcessMessage(string message, WebSocket webSocket, string? remoteIp)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var deserialized = JsonConvert.DeserializeObject<ShellyWS>(message, SerializerSettings);
+
+            if (deserialized is not null)
+            {
+                logger.LogDebug("RECEIVED: {msg}", message);
+                await ReadMessage(deserialized, message, webSocket, remoteIp);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("Shelly ws message failed! : {message}", message);
+            logger.LogError(ex, "Shelly message read failed");
+        }
+        finally
+        {
+            sw.Stop();
+            cache.ProcessInboundDuration(sw.Elapsed);
+        }
+    }
+
+    /// <summary>An aborted socket throws just "Aborted" - the reason (no pong, connection reset) sits further in.</summary>
+    private static string WhyLost(Exception ex)
+    {
+        for (var inner = ex; inner is not null; inner = inner is AggregateException all ? all.InnerExceptions.FirstOrDefault() : inner.InnerException)
+        {
+            if (inner is WebSocketException)
+            {
+                return inner.Message;
+            }
+        }
+
+        return ex.Message;
+    }
+
+    /// <summary>A device that has reconnected meanwhile is on a newer socket - this one then belongs to nobody.</summary>
+    private string Describe(WebSocket webSocket, string? remoteIp)
+    {
+        var device = cache.Cache.Values.FirstOrDefault(x => x.WebSocket == webSocket);
+        var name = device is null ? "(not identified or already reconnected)" : $"{device.DisplayName} [{device.ShellyId}]";
+        return remoteIp is null ? name : $"{name} from {remoteIp}";
     }
 
     private async Task ReadMessage(ShellyWS message, string rawMessage, WebSocket source, string? remoteIp)
@@ -154,7 +215,7 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             // Keeps the dashboard's view current (address, firmware, relay and power state) and
             // re-points the entry at the current socket when a device reconnects.
             shelly.Record(message, source, remoteIp);
-            await WebsocketStateInput(message, shelly);
+            await WebsocketStateInput(message, shelly, IsSnapshot(message));
 
             // Shelly.GetStatus answers with the same payload a notification puts under "params",
             // only under "result" - so it needs a second read to be seen as a status at all.
@@ -162,7 +223,7 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             if (status is not null)
             {
                 shelly.Record(status, source, remoteIp);
-                await WebsocketStateInput(status, shelly);
+                await WebsocketStateInput(status, shelly, snapshot: true);
             }
 
             await SyncCoverMetadata(shelly);
@@ -186,141 +247,102 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             : new ShellyWS { Src = reply.Src, Params = reply.Result };
     }
 
-    private async Task WebsocketStateInput(ShellyWS message, ShellyDeviceCacheItem shelly)
+    /// <summary>
+    /// Only NotifyStatus means something has just changed. NotifyFullStatus (sent on every connect) and a reply to
+    /// Shelly.GetStatus describe the state as it is, which may well be the state it has been in for hours.
+    /// </summary>
+    private static bool IsSnapshot(ShellyWS message) => !string.Equals(message.Method, "NotifyStatus", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Turns a status into events. A NotifyStatus carries only what changed, so every value may be missing - missing
+    /// means "not part of this message", never off or 0. Components are matched to sensors by their channel number.
+    /// </summary>
+    private async Task WebsocketStateInput(ShellyWS message, ShellyDeviceCacheItem shelly, bool snapshot)
     {
         if (shelly.Shelly is null || message.Params is null)
         {
             return;
         }
 
+        var parameters = message.Params;
 
-        if (message.Params.Switch0?.Output is not null)
+        foreach (var (channel, state) in parameters.Switches())
         {
-            var value = new WebsocketEvent()
+            var sw = shelly.Shelly.Switches.FirstOrDefault(x => x.ShellyId == channel);
+            if (sw is null)
             {
-                Id = Guid.NewGuid(),
-                Name = "Light",
-                NumericValue = message.Params.Switch0.Output.Value ? 100 : 0,
-                StringValue = "",
-                TimeCreated = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
-                Unit = "%",
-                SourceId = shelly.Shelly.Switches[0].SensorId,
-                Type = Constants.Events.Value,
-            };
+                logger.LogDebug("Shelly {id} reports switch:{channel}, which its model does not have", shelly.ShellyId, channel);
+                continue;
+            }
 
-            await websocketClient.SendMessageAsync(value);
-        }
-
-        if (message.Params.Switch0?.aenergy is not null && shelly.Shelly.Switches[0].Power?.SensorId is not null)
-        {
-            await SendPower(CalculatePower(message.Params.Switch0?.aenergy?.ByMinute?[0]), shelly.Shelly.Switches[0].Power!.SensorId);
-        }
-
-        if (message.Params.Switch1?.Output is not null)
-        {
-            var value = new WebsocketEvent()
+            if (state.Output is bool output)
             {
-                Id = Guid.NewGuid(),
-                Name = "Light",
-                NumericValue = message.Params.Switch1.Output.Value ? 100 : 0,
-                StringValue = "",
-                TimeCreated = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
-                Unit = "%",
-                SourceId = shelly.Shelly.Switches[1].SensorId,
-                Type = Constants.Events.Value,
-            };
+                await SendRelayState(sw.SensorId, "Light", output, snapshot);
+            }
 
-            await websocketClient.SendMessageAsync(value);
-        }
-
-        if (message.Params.Switch1?.aenergy is not null && shelly.Shelly.Switches[1]?.Power?.SensorId is not null)
-        {
-            await SendPower(CalculatePower(message.Params.Switch1?.aenergy?.ByMinute?[0]), shelly.Shelly.Switches[1].Power!.SensorId);
-        }
-        if (message.Params.Switch2?.Output is not null)
-        {
-            var value = new WebsocketEvent()
+            // Any message about the switch moves the power average along, even one without a reading.
+            if (sw.Power is not null)
             {
-                Id = Guid.NewGuid(),
-                Name = "Light",
-                NumericValue = message.Params.Switch2.Output.Value ? 100 : 0,
-                StringValue = "",
-                TimeCreated = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
-                Unit = "%",
-                SourceId = shelly.Shelly.Switches[2].SensorId,
-                Type = Constants.Events.Value,
-            };
-
-            await websocketClient.SendMessageAsync(value);
-        }
-        else
-        if (message.Params.Switch2 is not null)
-        {
-            var value = new WebsocketEvent()
-            {
-                Id = Guid.NewGuid(),
-                Name = "Light",
-                NumericValue = message.Params.Switch2.on ? 100 : 0,
-                StringValue = "",
-                TimeCreated = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
-                Unit = "%",
-                SourceId = shelly.Shelly.Switches[2].SensorId,
-                Type = Constants.Events.Value,
-            };
-
-            await websocketClient.SendMessageAsync(value);
-
-            if (message.Params.Switch2?.aenergy is not null && shelly.Shelly.Switches[2].Power?.SensorId is not null)
-            {
-                await SendPower(CalculatePower(message.Params.Switch2?.aenergy?.ByMinute?[0]), shelly.Shelly.Switches[2].Power!.SensorId);
+                await SendPower(sw.Power.SensorId, state.apower);
             }
         }
 
-        if (message.Params.Cover0?.State is not null)
+        if (parameters.Cover0?.State is not null)
         {
-            await SendCoverState(message.Params.Cover0.State, shelly);
+            await SendCoverState(parameters.Cover0.State, shelly, snapshot);
         }
 
-        if (message.Params.events is not null && message.Params.events.Length != 0 && SupportedEvents.Contains(message.Params.events[0].@event))
+        foreach (var buttonEvent in parameters.events ?? [])
         {
-            var input = message.Params.events[0]?.id;
-
-            if (input is null)
-            {
-                return;
-            }
-
-            var evnt = new WebsocketEvent()
-            {
-                Id = Guid.NewGuid(),
-                Name = "Input",
-                TimeCreated = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
-                SourceId = shelly.Shelly.DetachedInputs[input.Value].SensorId,
-                Type = message.Params.events[0].@event!,
-            };
-            await websocketClient.SendMessageAsync(evnt);
+            await SendInputEvent(buttonEvent, shelly);
         }
 
-        //Powermeter
-        if (message.Params.em0 is not null)
+        if (parameters.em0 is not null && shelly.Shelly.Powers.FirstOrDefault(x => x.ShellyId == 0) is { } emMeter)
         {
-            var measuredPower = Math.Abs(message.Params?.em0?.total_act_power ?? 0);
-            await SendPower(measuredPower, shelly.Shelly.Powers[0].SensorId);
+            await SendPower(emMeter.SensorId, parameters.em0.total_act_power is float total ? Math.Abs(total) : null);
         }
 
-        if (message?.Params?.Pm0?.apower is not null && shelly.Shelly.Powers[0] is not null)
+        if (parameters.Pm0 is not null && shelly.Shelly.Powers.FirstOrDefault(x => x.ShellyId == 0) is { } pmMeter)
         {
-
-            var measuredPower = message.Params?.Pm0?.apower;
-            await SendPower(measuredPower, shelly.Shelly.Powers[0].SensorId);
+            await SendPower(pmMeter.SensorId, parameters.Pm0.apower);
         }
+    }
+
+    private async Task SendInputEvent(Models.Event buttonEvent, ShellyDeviceCacheItem shelly)
+    {
+        if (buttonEvent.@event is null || !SupportedEvents.Contains(buttonEvent.@event) || buttonEvent.id is not int inputId)
+        {
+            return;
+        }
+
+        if (buttonEvent.component is not null && !buttonEvent.component.StartsWith("input", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var input = shelly.Shelly.DetachedInputs.FirstOrDefault(x => x.ShellyId == inputId);
+        if (input is null)
+        {
+            logger.LogDebug("Shelly {id} reports {event} on input:{input}, which has no sensor", shelly.ShellyId, buttonEvent.@event, inputId);
+            return;
+        }
+
+        var evnt = new WebsocketEvent()
+        {
+            Id = Guid.NewGuid(),
+            Name = "Input",
+            TimeCreated = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
+            SourceId = input.SensorId,
+            Type = buttonEvent.@event,
+        };
+        await websocketClient.SendMessageAsync(evnt);
     }
 
     /// <summary>
     /// In cover mode SW-0 stands for "up" (open) and SW-1 for "down" (close): the running direction reads 100,
     /// the other one 0, and both read 0 once the cover stands still.
     /// </summary>
-    private async Task SendCoverState(string state, ShellyDeviceCacheItem shelly)
+    private async Task SendCoverState(string state, ShellyDeviceCacheItem shelly, bool snapshot)
     {
         if (shelly.Shelly.Switches.Count < 2)
         {
@@ -328,17 +350,31 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
         }
 
         var motion = ShellyDeviceCacheItem.ToMotion(state);
-        await SendDirection(shelly.Shelly.Switches[CoverUpChannel].SensorId, motion == CoverMotion.Opening);
-        await SendDirection(shelly.Shelly.Switches[CoverDownChannel].SensorId, motion == CoverMotion.Closing);
+        await SendRelayState(shelly.Shelly.Switches[CoverUpChannel].SensorId, "Cover", motion == CoverMotion.Opening, snapshot);
+        await SendRelayState(shelly.Shelly.Switches[CoverDownChannel].SensorId, "Cover", motion == CoverMotion.Closing, snapshot);
     }
 
-    private async Task SendDirection(Guid sensorId, bool running)
+    /// <summary>
+    /// A device repeats its whole state each time it connects - after a power cut, a restart of this service or of the
+    /// device itself. Forwarded as is, a light that has been off all along would look as if it had just been switched
+    /// off, and every rule waiting for that would fire. So a snapshot is reported only when it tells the system
+    /// something new; a real change (NotifyStatus) is always reported.
+    /// </summary>
+    private async Task SendRelayState(Guid sensorId, string name, bool on, bool snapshot)
     {
+        var numericValue = on ? 100f : 0f;
+
+        if (snapshot && await IsAlreadyReported(sensorId, numericValue))
+        {
+            logger.LogDebug("Sensor {sensorId} already reads {value}, not reporting the snapshot again", sensorId, numericValue);
+            return;
+        }
+
         var value = new WebsocketEvent()
         {
             Id = Guid.NewGuid(),
-            Name = "Cover",
-            NumericValue = running ? 100 : 0,
+            Name = name,
+            NumericValue = numericValue,
             StringValue = "",
             TimeCreated = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
             Unit = "%",
@@ -346,14 +382,60 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             Type = Constants.Events.Value,
         };
 
-        await websocketClient.SendMessageAsync(value);
+        // Remembered only once it has gone out - a state the server missed must not be held back next time.
+        if (await websocketClient.SendMessageAsync(value))
+        {
+            cache.ReportedRelayStates[sensorId] = numericValue;
+        }
     }
 
-    private async Task SendPower(float? pwr, Guid sensorId)
+    private async Task<bool> IsAlreadyReported(Guid sensorId, float numericValue)
     {
-        var res = cache.ProcessFrequentValue(sensorId, pwr, TimeSpan.FromMinutes(1));
+        if (cache.ReportedRelayStates.TryGetValue(sensorId, out var reported))
+        {
+            return reported == numericValue;
+        }
 
-        if (res is null)
+        // Nothing reported since this service started, but the server remembers what was reported before it.
+        if (await LoadLastReportedValue(sensorId) is not float lastValue)
+        {
+            return false;
+        }
+
+        cache.ReportedRelayStates.TryAdd(sensorId, lastValue);
+        return lastValue == numericValue;
+    }
+
+    /// <summary>
+    /// What the server holds for the sensor, null when it holds nothing or cannot be asked - then the state is
+    /// reported: better a rule that fires once too often than a state the server never learns about.
+    /// </summary>
+    private async Task<float?> LoadLastReportedValue(Guid sensorId)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(LastValueTimeout);
+            var last = await connectorService.LoadLastValue(sensorId, timeout.Token);
+            return last?.NumericValue;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Could not load the last value of sensor {sensorId}, reporting the state anyway: {message}", sensorId, ex.Message);
+            return null;
+        }
+    }
+
+    /// <param name="reading">Null for a message of the meter that carries no reading - it still lets a due minute average out.</param>
+    private async Task SendPower(Guid sensorId, float? reading)
+    {
+        var buffer = cache.PowerBuffers.GetOrAdd(sensorId, _ => new PowerReportBuffer());
+
+        if (reading is not null && buffer.NeedsBaseline)
+        {
+            buffer.SetBaseline(await LoadLastReportedValue(sensorId));
+        }
+
+        if (buffer.Process(reading, DateTime.UtcNow) is not float toReport)
         {
             return;
         }
@@ -362,7 +444,7 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
         {
             Id = Guid.NewGuid(),
             Name = "Power",
-            NumericValue = res,
+            NumericValue = toReport,
             StringValue = "",
             TimeCreated = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
             Unit = "W",
@@ -411,7 +493,7 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             if (cache.PendingStatus.TryRemove(src, out var pending))
             {
                 device.Record(pending, source, remoteIp);
-                await WebsocketStateInput(pending, device);
+                await WebsocketStateInput(pending, device, IsSnapshot(pending));
             }
 
             // Its current state, so the server hears about the device without anyone touching it.
@@ -444,11 +526,12 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             return;
         }
 
+        // Kept in the cache: the dashboard shows the device offline (dropping it made it vanish instead), and it takes
+        // its entry back the moment it reconnects.
         if (cacheItem.WebSocket?.State is not WebSocketState.Open)
         {
-            logger.LogWarning("Cannot send {method}: socket for shelly {deviceId} is {state}, dropping it from the cache",
+            logger.LogWarning("Cannot send {method}: shelly {deviceId} is offline (socket {state})",
                 method, deviceId, cacheItem.WebSocket?.State.ToString() ?? "missing");
-            cache.Cache.TryRemove(deviceId, out _);
             return;
         }
 
@@ -623,10 +706,5 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             logger.LogWarning(ex, "Shelly {id}: syncing actuator metadata failed, retrying later", shelly.ShellyId);
             shelly.LastMetadataSyncFailure = DateTimeOffset.Now;
         }
-    }
-
-    private static float? CalculatePower(float? aenergy)
-    {
-        return aenergy * 60 / 1000;
     }
 }

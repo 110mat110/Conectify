@@ -21,7 +21,14 @@ public class WebsocketCache(IServiceProvider serviceProvider)
     /// </summary>
     public ConcurrentDictionary<string, Models.ShellyWS> PendingStatus = new();
 
-    public Dictionary<Guid, ShellyFequentValueCahceItem> FrequentValueCahce = [];
+    /// <summary>
+    /// Relay state (0 / 100) last reported to the server, per sensor. A device repeats its whole state on every
+    /// reconnect; this is what tells such a repeat apart from news.
+    /// </summary>
+    public ConcurrentDictionary<Guid, float> ReportedRelayStates = new();
+
+    /// <summary>Per power sensor - fed by every device's socket on its own thread, hence concurrent.</summary>
+    public ConcurrentDictionary<Guid, PowerReportBuffer> PowerBuffers = new();
 
     public void ProcessInboundDuration(TimeSpan duration)
     {
@@ -49,16 +56,6 @@ public class WebsocketCache(IServiceProvider serviceProvider)
         if (outboundHistogram is null) return;
         // Use pre-created histogram instrument
         outboundHistogram?.Record(duration.TotalMilliseconds);
-    }
-
-    public float? ProcessFrequentValue(Guid deviceId, float? value, TimeSpan interval)
-    {
-        if (!FrequentValueCahce.TryGetValue(deviceId, out var cacheItem))
-        {
-            cacheItem = new ShellyFequentValueCahceItem() { LastSent = DateTime.MinValue };
-            FrequentValueCahce[deviceId] = cacheItem;
-        }
-        return cacheItem.ProcessValue(value, interval);
     }
 }
 
@@ -189,7 +186,7 @@ public class ShellyDeviceCacheItem
             }
 
             Ssid = parameters.Wifi.Ssid ?? Ssid;
-            Rssi = parameters.Wifi.Rssi;
+            Rssi = parameters.Wifi.Rssi ?? Rssi;
         }
 
         if (parameters.Cloud is not null)
@@ -217,9 +214,9 @@ public class ShellyDeviceCacheItem
             MeterPower[parameters.Pm0.Id] = parameters.Pm0.apower.Value;
         }
 
-        if (parameters.em0 is not null)
+        if (parameters.em0?.total_act_power is float total)
         {
-            MeterPower[0] = Math.Abs(parameters.em0.total_act_power);
+            MeterPower[0] = Math.Abs(total);
         }
     }
 
@@ -232,11 +229,7 @@ public class ShellyDeviceCacheItem
 
         EnterCoverMode();
         CoverPosition = cover.CurrentPos ?? CoverPosition;
-
-        if (cover.Temperature is not null)
-        {
-            TemperatureC = cover.Temperature.TC;
-        }
+        TemperatureC = cover.Temperature?.TC ?? TemperatureC;
 
         if (cover.State is not null)
         {
@@ -293,18 +286,18 @@ public class ShellyDeviceCacheItem
         // A device in cover mode has no switch component - one reporting a switch runs in switch mode.
         EnterSwitchMode();
 
-        // Older firmware reports the relay as "on", newer as "output".
-        SwitchOutputs[channel] = sw.Output ?? sw.on;
-
-        if (sw.Temperature is not null)
+        // A NotifyStatus carries only what changed - one about the temperature or energy has no output,
+        // and that says nothing about the relay.
+        if (sw.Output is bool output)
         {
-            TemperatureC = sw.Temperature.TC;
+            SwitchOutputs[channel] = output;
         }
 
-        // by_minute[0] is mWh accumulated over the last minute; x60/1000 turns it into watts.
-        if (sw.aenergy?.ByMinute is { Length: > 0 } byMinute)
+        TemperatureC = sw.Temperature?.TC ?? TemperatureC;
+
+        if (sw.apower is float watts)
         {
-            SwitchPower[channel] = byMinute[0] * 60 / 1000;
+            SwitchPower[channel] = watts;
         }
     }
 }
@@ -315,56 +308,4 @@ public enum CoverMotion
     Stopped,
     Opening,
     Closing,
-}
-
-public class ShellyFequentValueCahceItem
-{
-    private const float OnThreshold = 10f;   // idle -> drawing power
-    private const float OffThreshold = 1f;    // drawing power -> idle
-
-    public DateTime LastSent { get; set; } = DateTime.MinValue;
-
-    public float LastSentValue { get; set; }
-
-    public List<float> Values { get; set; } = [];
-
-    /// <summary>
-    /// Averages incoming power and only returns a value to forward once per <paramref name="interval"/>.
-    /// Two transitions bypass the throttle and forward the new reading immediately:
-    ///  - the running average is below 10W and the new reading is above 10W (device turned on),
-    ///  - the running average is above 1W and the new reading is below 1W (device turned off).
-    /// </summary>
-    public float? ProcessValue(float? value, TimeSpan interval)
-    {
-        if (value is null) return null;
-
-        var newValue = value.Value;
-
-        var average = Values.Count > 0 ? Values.Sum() / Values.Count : LastSentValue;
-
-        var turnedOn = average < OnThreshold && newValue > OnThreshold;
-        var turnedOff = average > OffThreshold && newValue < OffThreshold;
-
-        if (turnedOn || turnedOff)
-        {
-            return Flush(newValue);
-        }
-
-        Values.Add(newValue);
-
-        if (DateTime.UtcNow - LastSent > interval)
-        {
-            return Flush(Values.Sum() / Values.Count);
-        }
-
-        return null;
-    }
-
-    private float Flush(float valueToSend)
-    {
-        Values.Clear();
-        LastSent = DateTime.UtcNow;
-        LastSentValue = valueToSend;
-        return valueToSend;
-    }
 }

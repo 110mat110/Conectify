@@ -97,6 +97,15 @@ public class Params
     [JsonProperty("em:0")]
     public Em0? em0 { get; set; }
     public Event[]? events { get; set; }
+
+    /// <summary>The switch components the message carries, with their channel number.</summary>
+    public IEnumerable<(int Channel, Switch State)> Switches()
+    {
+        if (Switch0 is not null) yield return (0, Switch0);
+        if (Switch1 is not null) yield return (1, Switch1);
+        if (Switch2 is not null) yield return (2, Switch2);
+        if (Switch3 is not null) yield return (3, Switch3);
+    }
 }
 
 public class Pm10
@@ -107,42 +116,47 @@ public class Pm10
     public float? apower { get; set; }
 }
 
+/// <summary>
+/// Every measurement may be null, and a NotifyStatus carries only what changed - a missing value is unknown, not 0.
+/// </summary>
 public class Em0
 {
-    public float a_act_power { get; set; }
-    public float a_aprt_power { get; set; }
-    public float a_current { get; set; }
-    public float a_freq { get; set; }
-    public float a_pf { get; set; }
-    public float a_voltage { get; set; }
+    public float? a_act_power { get; set; }
+    public float? a_aprt_power { get; set; }
+    public float? a_current { get; set; }
+    public float? a_freq { get; set; }
+    public float? a_pf { get; set; }
+    public float? a_voltage { get; set; }
 
-    public float b_act_power { get; set; }
-    public float b_aprt_power { get; set; }
-    public float b_current { get; set; }
-    public float b_freq { get; set; }
-    public float b_pf { get; set; }
-    public float b_voltage { get; set; }
+    public float? b_act_power { get; set; }
+    public float? b_aprt_power { get; set; }
+    public float? b_current { get; set; }
+    public float? b_freq { get; set; }
+    public float? b_pf { get; set; }
+    public float? b_voltage { get; set; }
 
-    public float c_act_power { get; set; }
-    public float c_aprt_power { get; set; }
-    public float c_current { get; set; }
-    public float c_freq { get; set; }
-    public float c_pf { get; set; }
-    public float c_voltage { get; set; }
+    public float? c_act_power { get; set; }
+    public float? c_aprt_power { get; set; }
+    public float? c_current { get; set; }
+    public float? c_freq { get; set; }
+    public float? c_pf { get; set; }
+    public float? c_voltage { get; set; }
 
-    public float? n_current { get; set; } // nullable because JSON has null
+    public float? n_current { get; set; }
 
-    public float total_act_power { get; set; }
-    public float total_aprt_power { get; set; }
-    public float total_current { get; set; }
+    public float? total_act_power { get; set; }
+    public float? total_aprt_power { get; set; }
+    public float? total_current { get; set; }
 }
 
 
 public class Event
 {
+    /// <summary>E.g. "input:0", "sys", "wifi".</summary>
     public string? component { get; set; }
 
-    public int id { get; set; }
+    /// <summary>Missing on events of components without instances (sys).</summary>
+    public int? id { get; set; }
 
     public string? @event { get; set; }
 }
@@ -166,13 +180,20 @@ public class Mqtt
     public bool Connected { get; set; }
 }
 
+/// <summary>
+/// A NotifyStatus carries only what changed, so a message about a switch may hold just its temperature or energy -
+/// then <see cref="Output"/> is null and the relay state is simply not part of the message. (There is no "on" in the
+/// status, that is only a parameter of Switch.Set.)
+/// </summary>
 public class Switch
 {
     public int id { get; set; }
     public string? Source { get; set; }
     public bool? Output { get; set; }
-    public bool on { get; set; }
     public Temperature? Temperature { get; set; }
+
+    /// <summary>Instantaneous active power (W), on devices that meter it.</summary>
+    public float? apower { get; set; }
 
     public Energy? aenergy { get; set; }
 }
@@ -203,10 +224,11 @@ public class Energy
     public double total { get; set; }
 }
 
+/// <summary>Both may be null (sensor not read yet) - a non-nullable field would throw away the whole message.</summary>
 public class Temperature
 {
-    public double TC { get; set; }
-    public double TF { get; set; }
+    public double? TC { get; set; }
+    public double? TF { get; set; }
 }
 
 public class Sys
@@ -240,7 +262,7 @@ public class Wifi
     public string? StaIp { get; set; }
     public string? Status { get; set; }
     public string? Ssid { get; set; }
-    public int Rssi { get; set; }
+    public int? Rssi { get; set; }
 }
 
 public class Ws
