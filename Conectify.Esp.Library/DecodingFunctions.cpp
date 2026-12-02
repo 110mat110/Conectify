@@ -23,115 +23,97 @@ struct HTTPResponse
   int code = -1;
 };
 
-HTTPResponse HTTPGet(String url)
+// GET when payload is null, POST otherwise. Up to 3 attempts, a 400 or 404 answer is not repeated.
+HTTPResponse HTTPRequest(const String &url, const String *payload)
 {
-
   HTTPResponse response;
   DebugMessage("Sending request to: " + url);
-  // wifiClient.setTimeout(500);
-  int watchdog = 0;
-  while (watchdog < 3)
+  if (payload != nullptr)
   {
-    HTTPClient http;
-    http.begin(/*wifiClient,*/ url); // Specify request destination
+    DebugMessage("Payload: " + *payload);
+  }
 
-    int httpCode = http.GET(); // Send the request
+  for (int attempt = 0; attempt < 3; attempt++)
+  {
+    WiFiClient client;
+    HTTPClient http;
+    http.begin(client, url);
+    int httpCode;
+    if (payload != nullptr)
+    {
+      http.addHeader(HeaderContentType, HeaderJsonContentType);
+      httpCode = http.POST(*payload);
+    }
+    else
+    {
+      httpCode = http.GET();
+    }
     DebugMessage("Got response: " + String(httpCode));
     response.success = httpCode == HttpOKCode;
     response.code = httpCode;
     if (response.success)
     {
-      String responsePayload = http.getString();        // Get the response payload
-      DebugMessage("With payload: " + responsePayload); // Print request response payload
-      response.payload = responsePayload;
-      http.end();
-      break;
+      response.payload = http.getString();
+      DebugMessage("With payload: " + response.payload);
     }
-    if (response.code == 400 || response.code == 404)
-    {
-      http.end();
-      break;
-    }
-    watchdog++;
     http.end();
+
+    if (response.success || httpCode == 400 || httpCode == 404)
+    {
+      break;
+    }
   }
 
   return response;
 }
 
-HTTPResponse HTTPPost(String url, String payload)
+HTTPResponse HTTPGet(const String &url)
 {
-  HTTPResponse response;
-  DebugMessage("Sending request to: " + url);
-  DebugMessage("Payload: " + payload);
-  int watchdog = 0;
-  // wifiClient.setTimeout(500);
-  while (watchdog < 3)
+  return HTTPRequest(url, nullptr);
+}
+
+HTTPResponse HTTPPost(const String &url, const String &payload)
+{
+  return HTTPRequest(url, &payload);
+}
+
+String GetServerUrl(const BaseDevice &baseDevice, const char *path)
+{
+  return httpPrefix + String(baseDevice.serverUrl) + ":" + String(baseDevice.port) + path;
+}
+
+// The server answers with the ID as a JSON string
+void DecodeId(String payload, char *id)
+{
+  payload.trim();
+  if (payload.startsWith("\""))
   {
-    HTTPClient http;
-    http.begin(/*wifiClient,*/ url);                          // Specify request destination
-    http.addHeader(HeaderContentType, HeaderJsonContentType); // Specify content-type header
-
-    int httpCode = http.POST(payload); // Send the request
-    DebugMessage("Got response: " + String(httpCode));
-    response.success = httpCode == HttpOKCode;
-    response.code = httpCode;
-    if (response.success)
-    {
-      String responsePayload = http.getString();        // Get the response payload
-      DebugMessage("With payload: " + responsePayload); // Print request response payload
-      response.payload = responsePayload;
-      http.end();
-      break;
-    }
-    if (response.code == 400 || response.code == 404)
-    {
-      http.end();
-      break;
-    }
-    watchdog++;
-    http.end();
+    payload.remove(0, 1);
   }
-
-  return response;
-}
-
-String GetServer(BaseDevice &baseDevice)
-{
-  return String(baseDevice.serverUrl) + ":" + String(baseDevice.port);
+  if (payload.endsWith("\""))
+  {
+    payload.remove(payload.length() - 1);
+  }
+  payload.toCharArray(id, IdStringLength);
 }
 
 #pragma region Device
 String SerializeDevice(BaseDevice &baseDevice, bool useId)
 {
-  DynamicJsonDocument doc(384);
-  if (useId)
-  {
-    doc[DTid] = baseDevice.id;
-  }
-  else
-  {
-    doc[DTid] = "00000000-0000-0000-0000-000000000000";
-  }
-  doc[type] = IoTDeviceType;
-  doc[ipAdress] = WiFi.localIP().toString();
-  doc[macAdress] = WiFi.macAddress();
-  doc[deviceName] = baseDevice.Name;
+  JsonDocument doc;
+  doc[DTid] = useId ? baseDevice.id : EmptyId;
+  doc[DTtype] = IoTDeviceType;
+  doc[DTipAddress] = WiFi.localIP().toString();
+  doc[DTmacAddress] = WiFi.macAddress();
+  doc[DTdeviceName] = baseDevice.Name;
   String json;
   serializeJson(doc, json);
-  doc.clear();
   return json;
-}
-
-void DecodeRegisteredDeviceValue(String response, BaseDevice &baseDevice)
-{
-  response.toCharArray(baseDevice.id, IdStringLength, 1);
-  DebugMessage("Base device id set to: " + String(baseDevice.id));
 }
 
 void RegisterBaseDevice(BaseDevice &baseDevice)
 {
-  String url = httpPrefix + GetServer(baseDevice) + inputDeviceSuffix;
+  String url = GetServerUrl(baseDevice, inputDeviceSuffix);
 
   HTTPResponse response = HTTPPost(url, SerializeDevice(baseDevice, true));
 
@@ -141,7 +123,8 @@ void RegisterBaseDevice(BaseDevice &baseDevice)
   }
   if (response.success)
   {
-    DecodeRegisteredDeviceValue(response.payload, baseDevice);
+    DecodeId(response.payload, baseDevice.id);
+    DebugMessage("Base device id set to: " + String(baseDevice.id));
   }
   else
   {
@@ -152,51 +135,32 @@ void RegisterBaseDevice(BaseDevice &baseDevice)
 #pragma endregion
 
 #pragma region Sensor
-void DecodeRegisteredSensorValue(String payload, Sensor &sensor)
-{
-  DebugMessage("Retrieved ID is: " + payload);
-  payload.toCharArray(sensor.id, IdStringLength, 1);
-  sensor.isInitialized = true;
-  DebugMessage("Sensor has saved ID: " + String(sensor.id));
-}
-
+// The last value known by the server, so actuators do not have to remember their state
 void LoadLastValue(Sensor &sensor, BaseDevice &baseDevice)
 {
   DebugMessage("Loading sensor last value");
-  String url = httpPrefix + GetServer(baseDevice) + lastSensorValue + sensor.id;
-
-  HTTPResponse response = HTTPGet(url);
-
-  if (response.code == 200)
+  HTTPResponse response = HTTPGet(GetServerUrl(baseDevice, lastSensorValue) + sensor.id);
+  if (!response.success)
   {
-    StaticJsonDocument<64> filter;
-    filter[type] = true;
-    filter[DTvalueName] = true;
-    filter[DTstringValue] = true;
-    filter[DTnumericValue] = true;
-    filter[DTdestinationId] = true;
-
-    DynamicJsonDocument root(1024);
-    auto error = deserializeJson(root, response.payload);
-
-    if (error)
-    {
-      DebugMessage(response.payload);
-      DebugMessage("deserializeJson() failed: ");
-      return;
-    }
-    String stringValue = root[DTvalueName];
-    float numericValue = root[DTnumericValue];
-
-    sensor.SetStringValue(stringValue);
-    sensor.SetNumericValue(numericValue);
+    return;
   }
+
+  JsonDocument root;
+  auto error = deserializeJson(root, response.payload);
+  if (error)
+  {
+    DebugMessage("deserializeJson() failed: " + String(error.c_str()) + " " + response.payload);
+    return;
+  }
+
+  sensor.SetStringValue(root[DTstringValue] | "");
+  sensor.SetNumericValue(root[DTnumericValue] | 0.0f);
 }
 
 void RegisterSensor(Sensor &sensor, BaseDevice &baseDevice)
 {
   DebugMessage("-------------Registering sensor-------------------");
-  String url = httpPrefix + GetServer(baseDevice) + inputSensorSuffix;
+  String url = GetServerUrl(baseDevice, inputSensorSuffix);
 
   HTTPResponse response = HTTPPost(url, sensor.SerializeSensor(baseDevice.id));
   // repeat with no ID to ensure that invalid ID is not an issue
@@ -209,7 +173,9 @@ void RegisterSensor(Sensor &sensor, BaseDevice &baseDevice)
 
   if (response.success)
   {
-    DecodeRegisteredSensorValue(response.payload, sensor);
+    DecodeId(response.payload, sensor.id);
+    sensor.isInitialized = true;
+    DebugMessage("Sensor has saved ID: " + String(sensor.id));
 
     LoadLastValue(sensor, baseDevice);
   }
@@ -218,132 +184,96 @@ void RegisterSensor(Sensor &sensor, BaseDevice &baseDevice)
 #pragma endregion
 
 #pragma region IncomingValue
-void decodeIncomingJson(String incomingJson,
-                        void (*handleFunc)(String commandId, String commandText, float commandValue, String commandTextParam),
-                        void (*handleValues)(String source, float value, String stringValue, String unit),
-                        Time dateTime,
+uint64_t ReadTimeCreated(JsonVariantConst value)
+{
+  if (value.is<const char *>())
+  {
+    return strtoull(value.as<const char *>(), NULL, 10);
+  }
+  // as double: works with and without 64 bit integer support in ArduinoJson, unix milliseconds fit in 53 bits
+  double time = value | 0.0;
+  return time > 0 ? (uint64_t)time : 0;
+}
+
+void decodeIncomingJson(const String &incomingJson,
+                        CommandHandlerFunc handleCommand,
+                        ValueHandlerFunc handleValues,
                         Actuator *actuators,
                         byte actuatorsLength)
 {
-  StaticJsonDocument<64> filter;
-  filter[type] = true;
-  filter[DTvalueName] = true;
-  filter[DTstringValue] = true;
-  filter[DTnumericValue] = true;
-  filter[DTdestinationId] = true;
-
-  DynamicJsonDocument root(1024);
+  JsonDocument root;
   auto error = deserializeJson(root, incomingJson);
 
   if (error)
   {
-    DebugMessage(incomingJson);
-    DebugMessage("deserializeJson() failed: ");
-    return;
-  }
-  if (root[type] == CommandType)
-  {
-    String commandId = root[DTid];
-    String commandText = root[DTvalueName];
-    float commandValue = root[DTnumericValue];
-    String commandTextparameter = root[DTstringValue];
-
-    (*handleFunc)(commandId, commandText, commandValue, commandTextparameter);
-    filter.clear();
-    root.clear();
+    DebugMessage("deserializeJson() failed: " + String(error.c_str()) + " " + incomingJson);
     return;
   }
 
-  if (root[type] == ActionType)
+  String messageType = root[DTtype] | "";
+
+  if (messageType == CommandType)
   {
-    DebugMessage("recognized acton");
+    handleCommand(root[DTid] | "", root[DTvalueName] | "", root[DTnumericValue] | 0.0f, root[DTstringValue] | "",
+                  ReadTimeCreated(root[DTtimeCreatedIncoming]));
+    return;
+  }
 
-    if (!root[DTdestinationId].isNull())
-    {
-      String strId = root[DTdestinationId].as<String>();
-      DebugMessage("Message for: " + strId);
-      if (!strId.isEmpty())
-      {
-        char id[IdStringLength];
-        strId.toCharArray(id, IdStringLength, 0);
+  if (messageType == ActionType)
+  {
+    DebugMessage("recognized action");
 
-        for (int i = 0; i < actuatorsLength; i++)
-        {
-          DebugMessage("Targer ID" + String(actuators[i].id));
-          if (actuators[i].isInitialized && !strcmp(id, actuators[i].id))
-          {
-            DebugMessage("Found target!");
-            actuators[i].lastActionId = root[DTid].as<String>();
-            if (!root[DTstringValue].isNull())
-              actuators[i].SetActuatorValue(root[DTstringValue].as<String>(), root[DTvalueUnit].as<String>());
-            if (!root[DTnumericValue].isNull())
-              actuators[i].SetActuatorValue(root[DTnumericValue].as<float>(), root[DTvalueUnit].as<String>());
-          }
-        }
-      }
-    }
-    else
+    String destinationId = root[DTdestinationId] | "";
+    if (destinationId.isEmpty())
     {
       DebugMessage("got empty destination");
+      return;
     }
-    String time = root[timeCreated];
-    DebugMessage(time);
-    filter.clear();
-    root.clear();
+
+    DebugMessage("Message for: " + destinationId);
+    for (int i = 0; i < actuatorsLength; i++)
+    {
+      if (actuators[i].isInitialized && destinationId == actuators[i].id)
+      {
+        DebugMessage("Found target!");
+        actuators[i].lastActionId = root[DTid] | "";
+        String unit = root[DTvalueUnit] | "";
+        if (!root[DTstringValue].isNull())
+          actuators[i].SetActuatorValue(root[DTstringValue].as<String>(), unit);
+        if (!root[DTnumericValue].isNull())
+          actuators[i].SetActuatorValue(root[DTnumericValue].as<float>(), unit);
+      }
+    }
     return;
   }
 
-  if(root[type] == ValueType){
-    String sourceId = root[DTSourceId].as<String>();
-    float value = root[DTnumericValue];
-    String stringValue = root[DTstringValue];
-    String unit = root[DTvalueUnit];
-
-     (*handleValues)(sourceId, value, stringValue, unit),
-    filter.clear();
-    root.clear();
+  if (messageType == ValueType)
+  {
+    handleValues(root[DTSourceId] | "", root[DTnumericValue] | 0.0f, root[DTstringValue] | "", root[DTvalueUnit] | "");
     return;
   }
 
-  String type = root[type];
-  DebugMessage("Type is " + type);
-  filter.clear();
-  root.clear();
+  DebugMessage("Unknown message type " + messageType);
 }
 
-String RequestTime(BaseDevice baseDevice)
+bool RequestTime(const BaseDevice &baseDevice, uint64_t &serverTimeMs)
 {
-  String payload = "!";
-  HTTPClient http;
-  String url = httpPrefix + GetServer(baseDevice) + timeSuffix;
-  DebugMessage("Requesting time at: " + url);
-  http.begin(url);
-
-  int httpCode = http.GET();
-  DebugMessage("Got response with decodingDevice: " + String(httpCode));
-  if (httpCode == HttpOKCode)
+  HTTPResponse response = HTTPGet(GetServerUrl(baseDevice, timeSuffix));
+  if (!response.success)
   {
-    payload = http.getString();
-    DebugMessage(payload);
+    return false;
   }
-  http.end();
-  return payload;
+  serverTimeMs = strtoull(response.payload.c_str(), NULL, 10);
+  return serverTimeMs > 0;
 }
 #pragma endregion
 
 #pragma region Actuator
-void DecodeRegisteredActuatorValue(String payload, Actuator &actuator)
-{
-  payload.toCharArray(actuator.id, IdStringLength, 1);
-  actuator.isInitialized = true;
-  DebugMessage("Actuator has saved ID: " + String(actuator.id));
-}
-
 void RegisterActuator(Actuator &actuator, BaseDevice &baseDevice)
 {
   DebugMessage("-------------Registering actuator-------------------");
 
-  String url = httpPrefix + GetServer(baseDevice) + inputActuatorSuffix;
+  String url = GetServerUrl(baseDevice, inputActuatorSuffix);
 
   HTTPResponse response = HTTPPost(url, actuator.SerializeActuator(baseDevice.id));
   // repeat with no ID to ensure that invalid ID is not an issue
@@ -356,27 +286,10 @@ void RegisterActuator(Actuator &actuator, BaseDevice &baseDevice)
 
   if (response.success)
   {
-    DecodeRegisteredActuatorValue(response.payload, actuator);
+    DecodeId(response.payload, actuator.id);
+    actuator.isInitialized = true;
+    DebugMessage("Actuator has saved ID: " + String(actuator.id));
   }
   DebugMessage("-------------End reg. actuator--------------------");
-}
-#pragma endregion
-
-#pragma region Update
-void SendSoftwareVersion(BaseDevice &baseDevice, String swVersion){
-  String url = httpPrefix + GetServer(baseDevice) + registerUpdate + baseDevice.id + "/" + ESP.getChipModel() + "/" + swVersion;
-  HTTPResponse response = HTTPGet(url);
-}
-
-
-String GetSoftwareUrl(BaseDevice &baseDevice){
-    String url = httpPrefix + GetServer(baseDevice) + getUpdateUrl + baseDevice.id;
-    HTTPResponse response = HTTPGet(url);
-    return response.payload;
-}
-
-void ConfirmUpdate(BaseDevice &baseDevice){
-  String url = httpPrefix + GetServer(baseDevice) + confirmUpdate + baseDevice.id;
-  HTTPResponse response = HTTPGet(url);
 }
 #pragma endregion

@@ -4,14 +4,11 @@
 #include <ArduinoJson.h>
 #include "DebugMessageLib.h"
 #include "ConstantsDeclarations.h"
-#include "WebServer.h"
-#include "GlobalVariables.h"
-
-#define PMTXT(textarray) (reinterpret_cast<const __FlashStringHelper *>(textarray))
 
 Sensor::Sensor(String sensorName, String valueName, String valueUnit)
 {
     isInitialized = false;
+    id[0] = '\0';
     this->sensorName = sensorName;
     this->valueName = valueName;
     this->valueUnit = valueUnit;
@@ -19,72 +16,40 @@ Sensor::Sensor(String sensorName, String valueName, String valueUnit)
 Sensor::Sensor()
 {
     isInitialized = false;
+    id[0] = '\0';
 };
-String Sensor::SerializeSensor(char deviceId[IdStringLength])
+String Sensor::SerializeSensor(const char *deviceId)
 {
-    DynamicJsonDocument doc(256);
-    if (isInitialized)
-        doc[DTid] = id;
-    else
-    {
-        doc[DTid] = "00000000-0000-0000-0000-000000000000";
-    }
-
-    doc[type] = SensorType;
+    JsonDocument doc;
+    doc[DTid] = isInitialized ? id : EmptyId;
+    doc[DTtype] = SensorType;
     doc[DTSensorName] = sensorName;
     doc[DTSourceDeviceId] = deviceId;
     String json;
     serializeJson(doc, json);
-    doc.clear();
     return json;
 }
-String Sensor::SerializeValue(Time dateTime)
+String Sensor::SerializeValue(const Time &dateTime)
 {
-    DynamicJsonDocument doc(256);
-    doc[type] = ValueType;
+    JsonDocument doc;
+    doc[DTtype] = ValueType;
     doc[DTSourceId] = id;
-    doc[timeCreated] = dateTime.ToJSONString();
+    doc[DTtimeCreated] = dateTime.ToJSONString();
     doc[DTvalueName] = valueName;
     doc[DTstringValue] = stringValue;
     doc[DTnumericValue] = numericValue;
     doc[DTvalueUnit] = valueUnit;
     String json;
     serializeJson(doc, json);
-    doc.clear();
     return json;
-}
-
-String Sensor::ShowHtml(int idx)
-{
-    String sensor_html = String(PMTXT(SENSOR_HTML));
-    sensor_html.replace("{{ValueName}}", valueName);
-    sensor_html.replace("{{Value}}", String(numericValue));
-    sensor_html.replace("{{Unit}}", valueUnit);
-    sensor_html.replace("{{deviceID}}", id);
-    sensor_html.replace("{{deviceName}}", sensorName);
-    sensor_html.replace("{{idx}}", String(idx));
-    sensor_html.replace("%", HTMLPercentileSign);
-    sensor_html.replace("°", HTMLDegreeSign);
-
-    String result = "";
-    DebugMessage("Replacing actuator literal");
-    for (int i = 0; i < GetGlobalVariables()->actuatorArrSize; i++)
-    {
-        if (GetGlobalVariables()->actuatorsArr[i].IsSensorOfThis(id))
-        {
-            String currentActuatorHtml = GetGlobalVariables()->actuatorsArr[i].ShowHtml(i);
-            sensor_html.replace("{{actuators}}", currentActuatorHtml);
-        }
-    }
-    sensor_html.replace("{{actuators}}", "");
-    return sensor_html;
 }
 
 void Sensor::MarkAsRead()
 {
-    SetChanged(false, "MarkAsRead");
+    changed = false;
 }
 void Sensor::SetSensorName(String val) { sensorName = val; }
+void Sensor::SetId(String val) { val.toCharArray(id, IdStringLength); }
 void Sensor::SetValueName(String val) { valueName = val; }
 void Sensor::SetValueUnit(String val) { valueUnit = val; }
 String Sensor::GetName() { return sensorName; }
@@ -94,26 +59,22 @@ String Sensor::GetStringValue() { return stringValue; }
 float Sensor::GetNumericValue() { return numericValue; }
 void Sensor::SetStringValue(String val)
 {
-    SetChanged(changed || alwaysUpdateValue || val != stringValue, "setString");
+    lastUpdateMs = millis();
+    wasUpdated = true;
+    changed = changed || alwaysUpdateValue || val != stringValue;
     if (changed)
     {
         stringValue = val;
     }
-        else
-    {
-        DebugMessage("Did not update string value. Old: " + String(stringValue) + " new " + String(val));
-    }
 }
 void Sensor::SetNumericValue(float val)
 {
-    SetChanged(changed || alwaysUpdateValue || fabs(val - numericValue) > 0.05, "setInt");
+    lastUpdateMs = millis();
+    wasUpdated = true;
+    changed = changed || alwaysUpdateValue || fabs(val - numericValue) > 0.05;
     if (changed)
     {
         numericValue = val;
-    }
-    else
-    {
-        DebugMessage("Did not update numeric value. Old: " + String(numericValue) + " new " + String(val));
     }
 }
 
@@ -122,32 +83,38 @@ bool Sensor::HasChanged()
     return changed;
 }
 
-void Sensor::SetChanged(bool val, String source)
+bool Sensor::IsStale(unsigned long maxAgeMs)
 {
-    changed = val;
+    return wasUpdated && millis() - lastUpdateMs > maxAgeMs;
 }
 
 Actuator::Actuator(Sensor *sensor, String ActuatorName)
 {
     this->sensor = sensor;
     isInitialized = false;
+    id[0] = '\0';
     actuatorName = ActuatorName;
 }
 Actuator::Actuator()
 {
     isInitialized = false;
+    id[0] = '\0';
 }
 void Actuator::SetActuatorValue(String stringValue, String unit)
 {
-    handleStringFunc(stringValue, unit);
+    if (handleStringFunc != nullptr)
+        handleStringFunc(stringValue, unit);
     changed = true;
-    sensor->SetStringValue(stringValue);
+    if (sensor != nullptr)
+        sensor->SetStringValue(stringValue);
 }
 void Actuator::SetActuatorValue(float numericValue, String unit)
 {
-    handleNumericFunc(numericValue, unit);
+    if (handleNumericFunc != nullptr)
+        handleNumericFunc(numericValue, unit);
     changed = true;
-    sensor->SetNumericValue(numericValue);
+    if (sensor != nullptr)
+        sensor->SetNumericValue(numericValue);
 }
 
 void Actuator::RegisterFunctionForStringValue(
@@ -162,6 +129,16 @@ void Actuator::RegisterFunctionForNumericValue(
     handleNumericFunc = handleFunc;
 }
 
+String Actuator::GetName()
+{
+    return actuatorName;
+}
+
+Sensor *Actuator::GetSensor()
+{
+    return sensor;
+}
+
 bool Actuator::HasChanged()
 {
     return changed;
@@ -172,17 +149,17 @@ void Actuator::MarkAsRead()
     changed = false;
 }
 
-bool Actuator::IsSensorOfThis(char id[IdStringLength])
+bool Actuator::IsSensorOfThis(const char *sensorId)
 {
-    return !strcmp(id, sensor->id);
+    return sensor != nullptr && !strcmp(sensorId, sensor->id);
 }
 
-String Actuator::SerializeResponse(Time dateTime)
+String Actuator::SerializeResponse(const Time &dateTime)
 {
-    DynamicJsonDocument doc(256);
-    doc[type] = ActionResponseType;
+    JsonDocument doc;
+    doc[DTtype] = ActionResponseType;
     doc[DTSourceId] = id;
-    doc[timeCreated] = dateTime.ToJSONString();
+    doc[DTtimeCreated] = dateTime.ToJSONString();
     doc[DTvalueName] = sensor->GetValueName();
     doc[DTstringValue] = sensor->GetStringValue();
     doc[DTnumericValue] = sensor->GetNumericValue();
@@ -190,38 +167,18 @@ String Actuator::SerializeResponse(Time dateTime)
     doc[DTResponseSourceId] = lastActionId;
     String json;
     serializeJson(doc, json);
-    doc.clear();
     return json;
 };
-String Actuator::ShowHtml(int idx)
-{
-    String actuator_html = String(PMTXT(ACTUATOR_HTML));
-    actuator_html.replace("{{ValueName}}", sensor->GetValueName());
-    actuator_html.replace("{{Value}}", String(sensor->GetNumericValue()));
-    actuator_html.replace("{{Unit}}", sensor->GetValueUnit());
-    actuator_html.replace("{{actuatorId}}", id);
-    actuator_html.replace("{{deviceName}}", actuatorName);
-    actuator_html.replace("{{aidx}}", String(idx));
-    actuator_html.replace("%", HTMLPercentileSign);
-    actuator_html.replace("°", HTMLDegreeSign);
-    return actuator_html;
-}
 
-String Actuator::SerializeActuator(char deviceId[IdStringLength])
+String Actuator::SerializeActuator(const char *deviceId)
 {
-    DynamicJsonDocument doc(256);
-    if (isInitialized)
-        doc[DTid] = id;
-    else
-    {
-        doc[DTid] = "00000000-0000-0000-0000-000000000000";
-    }
-    doc[type] = ActuatorType;
+    JsonDocument doc;
+    doc[DTid] = isInitialized ? id : EmptyId;
+    doc[DTtype] = ActuatorType;
     doc[DTvalueName] = actuatorName;
     doc[DTSourceDeviceId] = deviceId;
     doc[DTSensorId] = sensor->id;
     String json;
     serializeJson(doc, json);
-    doc.clear();
     return json;
 }

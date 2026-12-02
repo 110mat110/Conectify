@@ -215,24 +215,7 @@ public class PipelineServiceTest
     }
 
     [Fact]
-    public async Task ItShallResendToDeviceWhenDestinationFoundInCache()
-    {
-        var websocketService = A.Fake<IWebSocketService>();
-        var subCache = A.Fake<ISubscribersCache>();
-        var targetDeviceId = Guid.NewGuid();
-        var actuatorId = Guid.NewGuid();
-        A.CallTo(() => subCache.AllSubscribers())
-            .Returns([new() { DeviceId = targetDeviceId, AllDependantIds = [actuatorId] }]);
-
-        var service = new PipelineService(new ConectifyDb(dbContextoptions), subCache, websocketService, mapper, A.Fake<ILogger<PipelineService>>(), A.Fake<IMeterFactory>());
-
-        await service.ResendEventToSubscribers(new Event { Id = Guid.NewGuid(), SourceId = sourceDeviceId, DestinationId = actuatorId });
-
-        A.CallTo(() => websocketService.SendToDeviceAsync(targetDeviceId, A<IWebsocketModel>.Ignored, A<CancellationToken>.Ignored)).MustHaveHappened();
-    }
-
-    [Fact]
-    public async Task ItShallLoadActuatorOwnerFromDbOnCacheMissAndResend()
+    public async Task ItShallLoadActuatorOwnerFromDbAndResend()
     {
         var db = new ConectifyDb(dbContextoptions);
         var targetDeviceId = Guid.NewGuid();
@@ -243,19 +226,42 @@ public class PipelineServiceTest
         var websocketService = A.Fake<IWebSocketService>();
         var subCache = A.Fake<ISubscribersCache>();
         A.CallTo(() => subCache.AllSubscribers()).Returns([]);
-        A.CallTo(() => subCache.UpdateSubscriber(targetDeviceId, A<CancellationToken>.Ignored))
-            .Returns(new Subscriber { DeviceId = targetDeviceId, AllDependantIds = [actuatorId] });
 
         var service = new PipelineService(new ConectifyDb(dbContextoptions), subCache, websocketService, mapper, A.Fake<ILogger<PipelineService>>(), A.Fake<IMeterFactory>());
 
         await service.ResendEventToSubscribers(new Event { Id = Guid.NewGuid(), SourceId = sourceDeviceId, DestinationId = actuatorId });
 
-        A.CallTo(() => subCache.UpdateSubscriber(targetDeviceId, A<CancellationToken>.Ignored)).MustHaveHappened();
         A.CallTo(() => websocketService.SendToDeviceAsync(targetDeviceId, A<IWebsocketModel>.Ignored, A<CancellationToken>.Ignored)).MustHaveHappened();
     }
 
     [Fact]
-    public async Task ItShallLoadSensorOwnerFromDbOnCacheMissAndResend()
+    public async Task ItShallSendToTheCurrentOwnerOfAnActuatorThatMovedToAnotherDevice()
+    {
+        // A Shelly once driven by its own connector and now by the Shelly service: the actuator id stays, its owner in
+        // the database changes - while the old connector may still be connected.
+        var db = new ConectifyDb(dbContextoptions);
+        var oldOwnerId = Guid.NewGuid();
+        var currentOwnerId = Guid.NewGuid();
+        var actuatorId = Guid.NewGuid();
+        db.Add(new Actuator { Id = actuatorId, SourceDeviceId = currentOwnerId });
+        db.SaveChanges();
+
+        var websocketService = A.Fake<IWebSocketService>();
+        var subCache = A.Fake<ISubscribersCache>();
+        A.CallTo(() => subCache.AllSubscribers()).Returns([
+            new() { DeviceId = oldOwnerId },
+            new() { DeviceId = currentOwnerId }]);
+
+        var service = new PipelineService(new ConectifyDb(dbContextoptions), subCache, websocketService, mapper, A.Fake<ILogger<PipelineService>>(), A.Fake<IMeterFactory>());
+
+        await service.ResendEventToSubscribers(new Event { Id = Guid.NewGuid(), SourceId = sourceDeviceId, DestinationId = actuatorId });
+
+        A.CallTo(() => websocketService.SendToDeviceAsync(currentOwnerId, A<IWebsocketModel>.Ignored, A<CancellationToken>.Ignored)).MustHaveHappened();
+        A.CallTo(() => websocketService.SendToDeviceAsync(oldOwnerId, A<IWebsocketModel>.Ignored, A<CancellationToken>.Ignored)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task ItShallLoadSensorOwnerFromDbAndResend()
     {
         var db = new ConectifyDb(dbContextoptions);
         var targetDeviceId = Guid.NewGuid();
@@ -266,14 +272,11 @@ public class PipelineServiceTest
         var websocketService = A.Fake<IWebSocketService>();
         var subCache = A.Fake<ISubscribersCache>();
         A.CallTo(() => subCache.AllSubscribers()).Returns([]);
-        A.CallTo(() => subCache.UpdateSubscriber(targetDeviceId, A<CancellationToken>.Ignored))
-            .Returns(new Subscriber { DeviceId = targetDeviceId, AllDependantIds = [sensorId] });
 
         var service = new PipelineService(new ConectifyDb(dbContextoptions), subCache, websocketService, mapper, A.Fake<ILogger<PipelineService>>(), A.Fake<IMeterFactory>());
 
         await service.ResendEventToSubscribers(new Event { Id = Guid.NewGuid(), SourceId = sourceDeviceId, DestinationId = sensorId });
 
-        A.CallTo(() => subCache.UpdateSubscriber(targetDeviceId, A<CancellationToken>.Ignored)).MustHaveHappened();
         A.CallTo(() => websocketService.SendToDeviceAsync(targetDeviceId, A<IWebsocketModel>.Ignored, A<CancellationToken>.Ignored)).MustHaveHappened();
     }
 
@@ -286,7 +289,7 @@ public class PipelineServiceTest
         var subCache = A.Fake<ISubscribersCache>();
         var deviceId = Guid.NewGuid();
         A.CallTo(() => subCache.AllSubscribers())
-            .Returns([new() { DeviceId = deviceId, AllDependantIds = [deviceId] }]);
+            .Returns([new() { DeviceId = deviceId }]);
 
         var service = new PipelineService(new ConectifyDb(dbContextoptions), subCache, websocketService, mapper, A.Fake<ILogger<PipelineService>>(), A.Fake<IMeterFactory>());
 

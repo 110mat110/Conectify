@@ -85,6 +85,10 @@ else
                                 {
                                     <span class="chip-val">@shelly.CoverPosition %</span>
                                 }
+                                @if (shelly.SlatPosition is not null)
+                                {
+                                    <span class="chip-val">tilt @shelly.SlatPosition.Value.ToString("0") %</span>
+                                }
                             </span>
                         }
                         @foreach (var sw in shelly.SwitchOutputs.OrderBy(x => x.Key))

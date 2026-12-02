@@ -3,11 +3,18 @@
 
 // how long the rest of something that started arriving may take, before the connection is considered broken
 const unsigned long WebsocketReadTimeoutMs = 5000;
+// the server is in the local network, an answer comes within milliseconds when it runs
+const int WebsocketConnectTimeoutMs = 2000;
 
 bool WebsocketTcpClient::connect(const websockets::WSString &host, const int port)
 {
   yield();
+#if defined(ESP32)
+  bool connected = client.connect(host.c_str(), port, WebsocketConnectTimeoutMs);
+#else
+  client.setTimeout(WebsocketConnectTimeoutMs);
   bool connected = client.connect(host.c_str(), port);
+#endif
   client.setNoDelay(true);
   return connected;
 }

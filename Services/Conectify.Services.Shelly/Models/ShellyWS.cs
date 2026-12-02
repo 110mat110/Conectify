@@ -210,6 +210,13 @@ public class Cover
     [JsonProperty("current_pos")]
     public int? CurrentPos { get; set; }
 
+    /// <summary>
+    /// Slats, 0 (closed) - 100 (open). Only while slat control is enabled on the device, null while the position is
+    /// unknown. A "number" in the docs - a float, so a fraction does not throw the whole message away.
+    /// </summary>
+    [JsonProperty("slat_pos")]
+    public float? SlatPos { get; set; }
+
     public float? apower { get; set; }
     public Temperature? Temperature { get; set; }
 }

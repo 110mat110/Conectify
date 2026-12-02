@@ -292,6 +292,12 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             await SendCoverState(parameters.Cover0.State, shelly, snapshot);
         }
 
+        // Only a cover with slat control reports slats at all - one without it never gets a tilt reading.
+        if (parameters.Cover0?.SlatPos is float slat && shelly.Shelly.Tilt is { } tilt)
+        {
+            await SendState(tilt.SensorId, "Tilt", slat, snapshot);
+        }
+
         foreach (var buttonEvent in parameters.events ?? [])
         {
             await SendInputEvent(buttonEvent, shelly);
@@ -360,10 +366,9 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
     /// off, and every rule waiting for that would fire. So a snapshot is reported only when it tells the system
     /// something new; a real change (NotifyStatus) is always reported.
     /// </summary>
-    private async Task SendRelayState(Guid sensorId, string name, bool on, bool snapshot)
+    /// <param name="numericValue">In % - a relay reads 0 or 100, slats their position.</param>
+    private async Task SendState(Guid sensorId, string name, float numericValue, bool snapshot)
     {
-        var numericValue = on ? 100f : 0f;
-
         if (snapshot && await IsAlreadyReported(sensorId, numericValue))
         {
             logger.LogDebug("Sensor {sensorId} already reads {value}, not reporting the snapshot again", sensorId, numericValue);
@@ -385,13 +390,16 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
         // Remembered only once it has gone out - a state the server missed must not be held back next time.
         if (await websocketClient.SendMessageAsync(value))
         {
-            cache.ReportedRelayStates[sensorId] = numericValue;
+            cache.ReportedStates[sensorId] = numericValue;
         }
     }
 
+    private Task SendRelayState(Guid sensorId, string name, bool on, bool snapshot) =>
+        SendState(sensorId, name, on ? 100f : 0f, snapshot);
+
     private async Task<bool> IsAlreadyReported(Guid sensorId, float numericValue)
     {
-        if (cache.ReportedRelayStates.TryGetValue(sensorId, out var reported))
+        if (cache.ReportedStates.TryGetValue(sensorId, out var reported))
         {
             return reported == numericValue;
         }
@@ -402,7 +410,7 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             return false;
         }
 
-        cache.ReportedRelayStates.TryAdd(sensorId, lastValue);
+        cache.ReportedStates.TryAdd(sensorId, lastValue);
         return lastValue == numericValue;
     }
 
@@ -568,14 +576,16 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
     public async Task SendValueToShelly(Database.Models.Values.Event evnt)
     {
         var sw = Stopwatch.StartNew();
-        var shelly = cache.Cache.Values.FirstOrDefault(x => x.Shelly.Switches.Any(x => x.ActuatorId == evnt.DestinationId));
+        var shelly = cache.Cache.Values.FirstOrDefault(x =>
+            x.Shelly.Switches.Any(x => x.ActuatorId == evnt.DestinationId) || x.Shelly.Tilt?.ActuatorId == evnt.DestinationId);
         if (shelly is null)
         {
             // Spell out what the service actually holds - the answer to "is it initialized" is the
             // difference between an empty list here and a list that just does not contain the id.
             var known = cache.Cache.Values
                 .SelectMany(device => device.Shelly.Switches
-                    .Select(sw => $"{device.ShellyId}/SW-{sw.ShellyId}={sw.ActuatorId}"))
+                    .Select(sw => $"{device.ShellyId}/SW-{sw.ShellyId}={sw.ActuatorId}")
+                    .Concat(device.Shelly.Tilt is { } tilt ? [$"{device.ShellyId}/Tilt={tilt.ActuatorId}"] : []))
                 .ToList();
 
             logger.LogWarning("Target actuator not found. ID: {id}. Cached devices: {deviceCount}, known actuators: {known}",
@@ -583,9 +593,13 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             return;
         }
 
-        var target = shelly.Shelly.Switches.First(x => x.ActuatorId == evnt.DestinationId);
+        var target = shelly.Shelly.Switches.FirstOrDefault(x => x.ActuatorId == evnt.DestinationId);
 
-        if (shelly.IsCover)
+        if (target is null)
+        {
+            await SendTiltCommand(shelly, evnt.NumericValue);
+        }
+        else if (shelly.IsCover)
         {
             await SendCoverCommand(shelly, target.ShellyId, evnt.NumericValue != 0);
         }
@@ -631,17 +645,40 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
         await SendMessage(shelly.ShellyId, "Cover.Stop", new { id = 0 });
     }
 
+    /// <summary>
+    /// Turns the slats to the given % (0 closed, 100 open); the cover itself stays where it is. The device takes it
+    /// only when calibrated and with slat control enabled - otherwise it answers with an error, which gets logged.
+    /// </summary>
+    private async Task SendTiltCommand(ShellyDeviceCacheItem shelly, float? value)
+    {
+        if (!shelly.IsCover)
+        {
+            logger.LogWarning("Shelly {id} is not in cover mode, it has no slats to tilt", shelly.ShellyId);
+            return;
+        }
+
+        if (value is not float slat || !float.IsFinite(slat))
+        {
+            logger.LogWarning("Shelly {id}: tilt {value} is not a position", shelly.ShellyId, value);
+            return;
+        }
+
+        await SendMessage(shelly.ShellyId, "Cover.GoToPosition", new { id = 0, slat_pos = (int)Math.Round(Math.Clamp(slat, 0, 100)) });
+    }
+
     private const int CoverUpChannel = 0;
     private const int CoverDownChannel = 1;
 
     private const string IoTypeMetadata = "IOType";
     private const string CoverDownMetadata = Constants.Metadatas.CoverDown;
+    private const string CoverTiltMetadata = Constants.Metadatas.CoverTilt;
     private static readonly TimeSpan MetadataSyncRetry = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan MetadataSyncTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Shapes the 2PM's actuators after the mode it runs in, through the same metadata a person would set by hand:
-    /// in cover mode SW-0 gets IOType "Cover" and CoverDown = SW-1, so the UI shows one up/stop/down control. Back in
+    /// in cover mode SW-0 gets IOType "Cover", CoverDown = SW-1 and CoverTilt = the tilt actuator, so the UI shows one
+    /// up/stop/down control with a slat slider. Back in
     /// switch mode only an IOType "Cover" is turned back into "Binary" - a type set by hand is left alone. Runs once
     /// per mode change (and once after this service starts), only writes what differs.
     /// </summary>
@@ -680,6 +717,16 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
                 {
                     toSend.Add(new(up, new MetadataServiceConnector { MetadataName = CoverDownMetadata, StringValue = down.ToString() }));
                 }
+
+                // Linked on every cover - the UI shows the slider only once the slats have reported a position.
+                if (shelly.Shelly.Tilt is { } tilt)
+                {
+                    var coverTilt = metadata.FirstOrDefault(m => m.Name == CoverTiltMetadata)?.StringValue;
+                    if (!Guid.TryParse(coverTilt, out var linkedTilt) || linkedTilt != tilt.ActuatorId)
+                    {
+                        toSend.Add(new(up, new MetadataServiceConnector { MetadataName = CoverTiltMetadata, StringValue = tilt.ActuatorId.ToString() }));
+                    }
+                }
             }
             else if (ioType == "Cover")
             {
@@ -689,7 +736,7 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             if (toSend.Count > 0 && !await connectorService.SendMetadataForActuator(toSend, timeout.Token))
             {
                 logger.LogWarning("Shelly {id}: actuator metadata for {mode} mode were not fully written{hint}", shelly.ShellyId,
-                    isCover ? "cover" : "switch", isCover ? " - does the CoverDown metadata type exist and is it exclusive?" : "");
+                    isCover ? "cover" : "switch", isCover ? " - do the CoverDown and CoverTilt metadata types exist and are they exclusive?" : "");
                 shelly.LastMetadataSyncFailure = DateTimeOffset.Now;
                 return;
             }

@@ -108,7 +108,8 @@
         </div>
       </div>
     }
-    <!-- iotype 5: Cover - up / stop / down over two actuators (this one = up, CoverDown metadata = down) -->
+    <!-- iotype 5: Cover - up / stop / down over two actuators (this one = up, CoverDown metadata = down),
+    under them the slats (CoverTilt metadata) -->
     @if (iotype===5) {
       <div class="iotype-container">
         <div class="iotype-controls">
@@ -130,6 +131,16 @@
             <mat-icon>keyboard_arrow_down</mat-icon>
           </button>
         </div>
+        <!-- Slats 0 (closed) - 100 (open); sent on release, a drag would make the motor chase every step.
+        The click must not reach the cube, which would reload it from the preloaded (older) values. -->
+        @if (hasTilt) {
+          <div class="coverTilt" (click)="$event.stopPropagation()">
+            <mat-icon class="coverTiltIcon" aria-hidden="true">blinds</mat-icon>
+            <input type="range" class="linearActuator" min="0" max="100" [value]="tiltValue" aria-label="Tilt"
+              (change)="setTilt(tiltSlider.value)" #tiltSlider/>
+            <span class="value-chip">{{ tiltValue }} %</span>
+          </div>
+        }
       </div>
     }
   </div>
@@ -189,6 +200,11 @@ levels, colours, cover directions and the like are in a radial menu around the c
               <span>Status</span>
               <b>{{ coverDirection === 'up' ? 'Opening' : coverDirection === 'down' ? 'Closing' : 'Stopped' }}</b>
             </div>
+          }
+          @if (iotype === IOType.Cover && hasTilt) {
+            <label>Tilt {{ tiltValue }} %</label>
+            <input type="range" min="0" max="100" [value]="tiltValue" aria-label="Tilt"
+              (change)="setTilt(tiltPin.value)" #tiltPin>
           }
           @if (iotype === IOType.Cover && !coverDownActuatorId) {
             <div class="radial-row">CoverDown metadata missing</div>

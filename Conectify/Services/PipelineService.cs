@@ -111,19 +111,15 @@ public class PipelineService(ConectifyDb conectifyDb, ISubscribersCache subscrib
 
         if (evnt.DestinationId.HasValue)
         {
-            var cachedOwner = allSubs.FirstOrDefault(x => x.AllDependantIds.Contains(evnt.DestinationId.Value));
+            var destinationId = evnt.DestinationId.Value;
 
-            Guid? sourceDeviceId = cachedOwner?.DeviceId;
-
-            if (sourceDeviceId is null)
-            {
-                sourceDeviceId = await FindSourceDeviceId(evnt.DestinationId.Value);
-
-                if (sourceDeviceId.HasValue)
-                {
-                    await subscribersCache.UpdateSubscriber(sourceDeviceId.Value);
-                }
-            }
+            // A device addressing itself (the services' ConnectionWatchdog) needs no lookup - a device id never changes
+            // owner. An actuator or sensor can: a Shelly taken over by the Shelly service is re-registered under it. The
+            // subscribers cache is built when a device connects, so it kept the old owner for as long as that one stayed
+            // connected, and the command went to a device that ignored it. The database is what knows the current owner.
+            Guid? sourceDeviceId = allSubs.Any(x => x.DeviceId == destinationId)
+                ? destinationId
+                : await FindSourceDeviceId(destinationId);
 
             if (sourceDeviceId.HasValue)
             {

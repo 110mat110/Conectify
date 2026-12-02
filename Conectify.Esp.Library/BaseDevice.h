@@ -9,7 +9,7 @@ struct BaseDevice
     char id[IdStringLength];
     char ssid[WiFiLength];
     char password[WiFiLength];
-    char serverUrl[ServerAdressLength];
+    char serverUrl[ServerAddressLength];
     char port[PortLength];
     bool debugMessage;
     int WiFiTimer;

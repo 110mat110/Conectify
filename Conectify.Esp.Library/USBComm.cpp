@@ -15,36 +15,36 @@ void USBComm::ProcessIncomingChar(char inChar){
         USBDecodeChar = inChar;
         waitForFirstByte = false;
     } else {
-      USBMessage += inChar;    
-    }  
+      USBMessage += inChar;
+    }
   }
 }
 
 void USBComm::Reset(){
     waitForFirstByte = true;
-    recievedMessage = true;
+    receivedMessage = true;
     USBMessage = "";
 }
 
 bool USBComm::ReadMessage(){
-    bool retValue = recievedMessage;
-    recievedMessage = false;
+    bool retValue = receivedMessage;
+    receivedMessage = false;
     return retValue;
 }
 
 void USBComm::ProcessMessage(){
   DebugMessage("ProcessMessage");
   if(USBDecodeChar == SetSSID) HandleCommand("",CommandWifiName, 0,USBMessage);
-  if(USBDecodeChar == SetPassword) HandleCommand("",CommandWifiPassword, 0, USBMessage);
-  if(USBDecodeChar == SetId) HandleCommand("",CommandSetId, 0, USBMessage);
-  if(USBDecodeChar == SetServer) HandleCommand("",CommandSetAdress, 0, USBMessage);
-  if(USBDecodeChar == SetWiFiTimer) HandleCommand("",CommandWifiRefreshTimer, USBMessage.toInt(), "");
-  if(USBDecodeChar == SetSensoricTimer) HandleCommand("",CommandSensorTimer, USBMessage.toInt(),"");
-  if(USBDecodeChar == SetDebuggingMessages) HandleCommand("",CommandDebugMessage, USBMessage.toInt(), "");
-  if(USBDecodeChar == ClearEEPROMcmd) HandleCommand("",CommandClearEEPRom, 0,"");
-  if(USBDecodeChar == ForceTriggerSensor) HandleCommand("",CommandTriggerSensor,  0, "");
-  if(USBDecodeChar == ReconectWifi) HandleCommand("",CommandReconectWifi, 0, "");
-  if(USBDecodeChar == WriteToEEPRom) HandleCommand("",CommandSaveToEEPRom, 0, "");
+  else if(USBDecodeChar == SetPassword) HandleCommand("",CommandWifiPassword, 0, USBMessage);
+  else if(USBDecodeChar == SetId) HandleCommand("",CommandSetId, 0, USBMessage);
+  else if(USBDecodeChar == SetServer) HandleCommand("",CommandSetAddress, 0, USBMessage);
+  else if(USBDecodeChar == SetWiFiTimer) HandleCommand("",CommandWifiRefreshTimer, USBMessage.toInt(), "");
+  else if(USBDecodeChar == SetSensoricTimer) HandleCommand("",CommandSensorTimer, USBMessage.toInt(),"");
+  else if(USBDecodeChar == SetDebuggingMessages) HandleCommand("",CommandDebugMessage, USBMessage.toInt(), "");
+  else if(USBDecodeChar == ClearEEPROMcmd) HandleCommand("",CommandClearEEPRom, 0,"");
+  else if(USBDecodeChar == ForceTriggerSensor) HandleCommand("",CommandTriggerSensor,  0, "");
+  else if(USBDecodeChar == ReconnectWifi) HandleCommand("",CommandReconnectWifi, 0, "");
+  else if(USBDecodeChar == WriteToEEPRom) HandleCommand("",CommandSaveToEEPRom, 0, "");
 
   Reset();
 }

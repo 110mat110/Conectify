@@ -12,11 +12,14 @@ private:
     String valueName;
     String valueUnit;
     String stringValue;
-    float numericValue;
+    float numericValue = 0;
     bool changed = false;
-    void SetChanged(bool val, String source);
+    unsigned long lastUpdateMs = 0;
+    bool wasUpdated = false;
 public:
     bool alwaysUpdateValue = false; //if true it will set changed in each set value
+    // When true, the activity check reports "broken" once this sensor stops receiving values (see IsStale)
+    bool checkActivity = true;
     char id[IdStringLength];
     bool isInitialized;
     Sensor(String sensorName, String valueName, String valueUnit);
@@ -32,20 +35,21 @@ public:
     String GetValueUnit();
     String GetStringValue();
     float GetNumericValue();
-    String SerializeSensor(char deviceId[IdStringLength]);
-    String SerializeValue(Time dateTime);
-    String ShowHtml(int idx);
+    String SerializeSensor(const char *deviceId);
+    String SerializeValue(const Time &dateTime);
     void MarkAsRead();
     bool HasChanged();
+    // True when the sensor got a value before, but none in the last maxAgeMs
+    bool IsStale(unsigned long maxAgeMs);
 };
 
 class  Actuator
 {
 private:
     String actuatorName;
-    Sensor* sensor;
-    void (*handleStringFunc)(String commandValue,String Unit);
-    void (*handleNumericFunc)(float value, String Unit);
+    Sensor* sensor = nullptr;
+    void (*handleStringFunc)(String commandValue,String Unit) = nullptr;
+    void (*handleNumericFunc)(float value, String Unit) = nullptr;
     bool changed = false;
 public:
     String lastActionId;
@@ -55,15 +59,16 @@ public:
     void SetActuatorValue(String stringValue,  String unit);
     void SetActuatorValue(float numericValue, String unit);
 
-    String SerializeActuator(char deviceId[IdStringLength]);
-    String SerializeResponse(Time dateTime);
-    String ShowHtml(int idx);
+    String SerializeActuator(const char *deviceId);
+    String SerializeResponse(const Time &dateTime);
 
     Actuator(Sensor* sensor, String ActuatorName);
     Actuator();
 
+    String GetName();
+    Sensor *GetSensor();
     bool HasChanged();
-    bool IsSensorOfThis(char id[IdStringLength]);
+    bool IsSensorOfThis(const char *sensorId);
     void MarkAsRead();
     void RegisterFunctionForStringValue(
         void (*handleFunc)(String commandValue,String Unit)

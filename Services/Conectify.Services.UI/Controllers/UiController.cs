@@ -48,14 +48,18 @@ public class UiController(
         var activeActuatorIds = (await historyClient.GetActiveActuatorIds(ct)).ToList();
         if (activeActuatorIds.Count == 0) return [];
 
-        // Cover: the "up" actuator absorbs its "down" partner, which then is not shown on its own.
-        var coverDown = activeActuatorIds
+        // Cover: the "up" actuator absorbs its "down" and "tilt" partners, which then are not shown on their own.
+        static Guid? Partner(Guid? partner, Guid self) => partner == self ? null : partner;
+        var covers = activeActuatorIds
             .Select(id => (Id: id, Metadata: metadataCache.GetActuatorMetadata(id)))
             .Where(x => UiCubeMapper.IoType(x.Metadata).IoType == UiCubeMapper.CoverIoType)
-            .Select(x => (x.Id, Down: UiCubeMapper.CoverDown(x.Metadata)))
-            .Where(x => x.Down is not null && x.Down != x.Id)
-            .ToDictionary(x => x.Id, x => x.Down!.Value);
-        var absorbed = coverDown.Values.ToHashSet();
+            .ToDictionary(x => x.Id, x => (
+                Down: Partner(UiCubeMapper.CoverDown(x.Metadata), x.Id),
+                Tilt: Partner(UiCubeMapper.CoverTilt(x.Metadata), x.Id)));
+        var absorbed = covers.Values
+            .SelectMany(c => new[] { c.Down, c.Tilt })
+            .OfType<Guid>()
+            .ToHashSet();
 
         var sensorIds = activeActuatorIds
             .Concat(absorbed)
@@ -76,13 +80,9 @@ public class UiController(
             var metadata = metadataCache.GetActuatorMetadata(id);
             var (ioType, min, max, metaValue) = UiCubeMapper.IoType(metadata);
 
-            Guid? downId = coverDown.TryGetValue(id, out var down) ? down : null;
-            Guid? downSensorId = downId is null ? null : metadataCache.GetActuatorSensorId(downId.Value);
-            ApiEvent? downLatest = null;
-            if (downSensorId is not null)
-            {
-                latestValues.TryGetValue(downSensorId.Value, out downLatest);
-            }
+            covers.TryGetValue(id, out var cover);
+            var (downId, downSensorId, downLatest) = PartnerState(cover.Down);
+            var (tiltId, tiltSensorId, tiltLatest) = PartnerState(cover.Tilt);
 
             return new UiActuatorResponse
             {
@@ -100,10 +100,25 @@ public class UiController(
                 MetadataValue = metaValue,
                 CoverDownActuatorId = downId,
                 CoverDownSensorId = downSensorId,
-                CoverDownLatest = UiCubeMapper.ToUiValue(downLatest),
+                CoverDownLatest = downLatest,
+                CoverTiltActuatorId = tiltId,
+                CoverTiltSensorId = tiltSensorId,
+                CoverTiltLatest = tiltLatest,
                 Icons = UiCubeMapper.Icons(metadata),
             };
         }).ToList();
+
+        (Guid? Actuator, Guid? Sensor, UiValue? Latest) PartnerState(Guid? actuatorId)
+        {
+            if (actuatorId is null)
+            {
+                return (null, null, null);
+            }
+
+            var sensorId = metadataCache.GetActuatorSensorId(actuatorId.Value);
+            latestValues.TryGetValue(sensorId, out var latest);
+            return (actuatorId, sensorId, UiCubeMapper.ToUiValue(latest));
+        }
     }
 
     /// <summary>

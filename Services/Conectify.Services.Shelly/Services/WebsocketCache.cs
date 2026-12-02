@@ -22,10 +22,10 @@ public class WebsocketCache(IServiceProvider serviceProvider)
     public ConcurrentDictionary<string, Models.ShellyWS> PendingStatus = new();
 
     /// <summary>
-    /// Relay state (0 / 100) last reported to the server, per sensor. A device repeats its whole state on every
-    /// reconnect; this is what tells such a repeat apart from news.
+    /// Relay state (0 / 100) or slat position last reported to the server, per sensor. A device repeats its whole
+    /// state on every reconnect; this is what tells such a repeat apart from news.
     /// </summary>
-    public ConcurrentDictionary<Guid, float> ReportedRelayStates = new();
+    public ConcurrentDictionary<Guid, float> ReportedStates = new();
 
     /// <summary>Per power sensor - fed by every device's socket on its own thread, hence concurrent.</summary>
     public ConcurrentDictionary<Guid, PowerReportBuffer> PowerBuffers = new();
@@ -105,6 +105,9 @@ public class ShellyDeviceCacheItem
 
     /// <summary>0-100, known only on a calibrated cover.</summary>
     public int? CoverPosition { get; set; }
+
+    /// <summary>Slats 0-100, known only while slat control is enabled on the device.</summary>
+    public float? SlatPosition { get; set; }
 
     /// <summary>
     /// Which way the motor runs - set both by what the device reports and by the commands sent to it, so a
@@ -229,6 +232,7 @@ public class ShellyDeviceCacheItem
 
         EnterCoverMode();
         CoverPosition = cover.CurrentPos ?? CoverPosition;
+        SlatPosition = cover.SlatPos ?? SlatPosition;
         TemperatureC = cover.Temperature?.TC ?? TemperatureC;
 
         if (cover.State is not null)
@@ -253,6 +257,7 @@ public class ShellyDeviceCacheItem
         IsCover = false;
         CoverState = null;
         CoverPosition = null;
+        SlatPosition = null;
         CoverMotion = CoverMotion.Unknown;
     }
 

@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 
+// Configuration over the serial line: <command character><value>#
 class  USBComm
 {
 private:
@@ -21,11 +22,11 @@ private:
     const char ClearEEPROMcmd = '7';
     const char ForceTriggerSensor ='8';
 
-    const char ReconectWifi = 'w';
+    const char ReconnectWifi = 'w';
     const char WriteToEEPRom = 'q';
 
 public:
-    bool recievedMessage = false; //USB recieved message
+    bool receivedMessage = false; //USB received message
     void ProcessIncomingChar(char c);
     void Reset();
     bool ReadMessage();

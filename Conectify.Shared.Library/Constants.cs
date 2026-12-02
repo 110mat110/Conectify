@@ -37,6 +37,9 @@ public static class Constants
         public const string CoverDown = "CoverDown";
         public static Guid CoverDownMetadata => Guid.Parse("0549250b-9e19-4c31-8d0f-ef6143eafdaa");
 
+        /// <summary>On a "Cover" actuator (the "up" direction): StringValue = id of the actuator turning the slats (0-100 %).</summary>
+        public const string CoverTilt = "CoverTilt";
+
         public const string DefaultIOType = "-1";
     }
 }

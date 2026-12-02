@@ -2,20 +2,26 @@
 #include "DebugMessageLib.h"
 #include "GlobalVariables.h"
 
-bool IsDebugInitialized = false;
-void InitializeDebug();
-
-int DebugMessage(String message){
-    InitializeDebug();
-    if(GetGlobalVariables()->baseDevice.debugMessage)
-        Serial.println(message);
-    return 1;
+bool IsDebugEnabled()
+{
+    return GetGlobalVariables()->baseDevice.debugMessage;
 }
 
-void InitializeDebug(){
-    if(!IsDebugInitialized){
-        Serial.begin(115200);
-        IsDebugInitialized = true;
-        DebugMessage("Debug initialized");
-    }
+void PrintDebugMessage(const String &message)
+{
+    Serial.println(message);
+}
+
+void PrintDebugMessage(const char *message)
+{
+    Serial.println(message);
+}
+
+const char *DebugSecret(const char *secret)
+{
+#if DEBUG_PRINT_SECRETS
+    return secret;
+#else
+    return "*****";
+#endif
 }

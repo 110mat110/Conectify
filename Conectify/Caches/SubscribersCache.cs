@@ -54,7 +54,7 @@ public class SubscribersCache(IServiceProvider serviceProvider, IMapper mapper) 
         using var scope = serviceProvider.CreateScope();
         await using var db = scope.ServiceProvider.GetRequiredService<ConectifyDb>();
 
-        var device = await db.Devices.AsNoTracking().Include(x => x.Preferences).Include(x => x.Sensors).Include(x => x.Actuators).FirstOrDefaultAsync(x => x.Id == deviceId, ct);
+        var device = await db.Devices.AsNoTracking().Include(x => x.Preferences).FirstOrDefaultAsync(x => x.Id == deviceId, ct);
 
         if (device is not null)
         {

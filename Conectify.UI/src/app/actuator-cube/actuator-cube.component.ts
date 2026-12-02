@@ -48,6 +48,10 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
   coverDownActuatorId?: string;
   coverDownSensorId?: string;
   coverDownVal?: UiValue;
+  // Cover slats, 0 closed - 100 open (CoverTilt metadata).
+  coverTiltActuatorId?: string;
+  coverTiltSensorId?: string;
+  coverTiltVal?: UiValue;
 
   readonly IOType = IOType;
   readonly menu: PinMenu;
@@ -88,6 +92,9 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
     if (id && this.coverDownSensorId && id == this.coverDownSensorId) {
       this.coverDownVal = msg;
     }
+    if (id && this.coverTiltSensorId && id == this.coverTiltSensorId) {
+      this.coverTiltVal = msg;
+    }
   }
 
   setLatestVal(val: UiValue, soruce: string){
@@ -127,6 +134,9 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
     this.coverDownActuatorId = preloaded.coverDownActuatorId ?? undefined;
     this.coverDownSensorId = preloaded.coverDownSensorId ?? undefined;
     this.coverDownVal = preloaded.coverDownLatest ?? undefined;
+    this.coverTiltActuatorId = preloaded.coverTiltActuatorId ?? undefined;
+    this.coverTiltSensorId = preloaded.coverTiltSensorId ?? undefined;
+    this.coverTiltVal = preloaded.coverTiltLatest ?? undefined;
     if (this.actuatorId) {
       this.actuatorId.visible = preloaded.visible;
     }
@@ -233,6 +243,19 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
     if (this.coverDownActuatorId) this.sendTo(this.coverDownActuatorId, "", this.minValue);
   }
 
+  /** Slats appear once the device has reported their position - a cover without slat control never does. */
+  get hasTilt(): boolean {
+    return !!this.coverTiltActuatorId && this.coverTiltVal?.numericValue != null;
+  }
+
+  get tiltValue(): number {
+    return Math.round(this.coverTiltVal?.numericValue ?? 0);
+  }
+
+  setTilt(value: string) {
+    if (this.coverTiltActuatorId) this.sendTo(this.coverTiltActuatorId, "", Number(value));
+  }
+
   send(stringvalue: string, numericValue: string): void {
     var number = Number(numericValue);
     this.sendn(stringvalue, number);
@@ -266,6 +289,15 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
       this.be.getActuatorDetail(coverDownMetadata.stringValue).subscribe(down => {
         this.coverDownSensorId = down.sensorId;
         this.be.getLatestSensorValue(down.sensorId).subscribe(v => this.coverDownVal = v);
+      });
+    }
+
+    var coverTiltMetadata = this.metadatas.find(x => x.name === "CoverTilt");
+    if (this.iotype === IOType.Cover && coverTiltMetadata?.stringValue) {
+      this.coverTiltActuatorId = coverTiltMetadata.stringValue;
+      this.be.getActuatorDetail(coverTiltMetadata.stringValue).subscribe(tilt => {
+        this.coverTiltSensorId = tilt.sensorId;
+        this.be.getLatestSensorValue(tilt.sensorId).subscribe(v => this.coverTiltVal = v);
       });
     }
   }

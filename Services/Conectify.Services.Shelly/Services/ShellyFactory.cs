@@ -33,6 +33,12 @@ public class ShellyFactory(IConnectorService connectorService, Configuration con
         if (shellyDb is not null)
         {
             shelly = JsonConvert.DeserializeObject(shellyDb.Json, shellyType) as IShelly;
+
+            // A 2PM saved before slat control existed gets its tilt now - it is registered and saved below.
+            if (shelly is Shelly2PMG3 { Tilt: null } twoPm)
+            {
+                twoPm.Tilt = CoverTilt.Create();
+            }
         }
 
 
@@ -115,6 +121,23 @@ public class ShellyFactory(IConnectorService connectorService, Configuration con
                     SourceDeviceId = configuration.DeviceId
                 });
             }
+        }
+
+        if (shelly.Tilt is not null)
+        {
+            sensors.Add(new ApiSensor()
+            {
+                Id = shelly.Tilt.SensorId,
+                Name = $"{shelly.Name} Tilt",
+                SourceDeviceId = configuration.DeviceId
+            });
+            actuators.Add(new ApiActuator()
+            {
+                Id = shelly.Tilt.ActuatorId,
+                SensorId = shelly.Tilt.SensorId,
+                Name = $"{shelly.Name} Tilt",
+                SourceDeviceId = configuration.DeviceId
+            });
         }
 
         foreach (var sw in shelly.DetachedInputs)

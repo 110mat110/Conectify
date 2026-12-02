@@ -1,141 +1,125 @@
-#if defined (ARDUINO_ARCH_ESP8266)
-#include <ESP8266WiFi.h>
-#elif defined(ESP32)
-#include <WiFi.h>
-#include <HTTPClient.h>
-#else
-#error Architecture unrecognized by this code.
-#endif
+#include <Arduino.h>
+#include <ArduinoJson.h>
 #include "CommandHandler.h"
 #include "ConstantsDeclarations.h"
-#include <Arduino.h>
 #include "EEPRomHandler.h"
 #include "GlobalVariables.h"
 #include "DebugMessageLib.h"
 #include "DecodingFunctions.h"
 #include "MainFunctions.h"
-#include <Update.h>
 
-void SendCommandResponseToServer(String commandId, String response);
-void UpdateOTA(String commandId);
-void PerformOTAUpdate(String githubUrl);
+void SendCommandResponseToServer(const String &commandId, const char *response);
 
-void HandleCommand(String commandId, String commandText, float commandValue, String commandTextparameter){
-  DebugMessage("Recieved command " + commandText + " with param" + commandTextparameter + " and "+ String(commandValue));
+void HandleCommand(const String &commandId, const String &commandText, float commandValue, const String &commandTextParameter, uint64_t timeCreated)
+{
+  DebugMessage("Received command " + commandText + " with param " + commandTextParameter + " and " + String(commandValue));
+  GlobalVariables *globals = GetGlobalVariables();
+  BaseDevice &device = globals->baseDevice;
 
-  if(commandText == CommandWifiName) commandTextparameter.toCharArray(GetGlobalVariables()->baseDevice.ssid,WiFiLength);
-  if(commandText == CommandWifiPassword && commandText != EmptyPassword) commandTextparameter.toCharArray(GetGlobalVariables()->baseDevice.password,WiFiLength);
-  if(commandText == CommandSetId) commandTextparameter.toCharArray(GetGlobalVariables()->baseDevice.id,IdStringLength);
-  if(commandText == CommandSetName) commandTextparameter.toCharArray(GetGlobalVariables()->baseDevice.Name,UserInputStringLength);
-  if(commandText == CommandSetAdress) commandTextparameter.toCharArray(GetGlobalVariables()->baseDevice.serverUrl,ServerAdressLength);
-  if(commandText == CommandSetPort) commandTextparameter.toCharArray(GetGlobalVariables()->baseDevice.port, PortLength);
-  if(commandText == CommandWifiRefreshTimer) GetGlobalVariables()->SetWiFiTimerInSeconds(commandValue);
-  if(commandText == CommandSensorTimer) GetGlobalVariables()->SetSensoricTimerInSeconds(commandValue);
-  if(commandText == CommandDebugMessage) GetGlobalVariables()->baseDevice.debugMessage = commandValue==1;
-  if(commandText == CommandClearEEPRom) {
+  if (commandText == CommandWifiName)
+  {
+    commandTextParameter.toCharArray(device.ssid, WiFiLength);
+  }
+  else if (commandText == CommandWifiPassword)
+  {
+    // the web page shows EmptyPassword instead of the stored password, sending it back keeps the stored one
+    if (commandTextParameter != EmptyPassword)
+      commandTextParameter.toCharArray(device.password, WiFiLength);
+  }
+  else if (commandText == CommandSetId)
+  {
+    commandTextParameter.toCharArray(device.id, IdStringLength);
+  }
+  else if (commandText == CommandSetName)
+  {
+    commandTextParameter.toCharArray(device.Name, UserInputStringLength);
+  }
+  else if (commandText == CommandSetAddress)
+  {
+    commandTextParameter.toCharArray(device.serverUrl, ServerAddressLength);
+  }
+  else if (commandText == CommandSetPort)
+  {
+    commandTextParameter.toCharArray(device.port, PortLength);
+  }
+  else if (commandText == CommandWifiRefreshTimer)
+  {
+    globals->SetWiFiTimerInSeconds(commandValue);
+  }
+  else if (commandText == CommandSensorTimer)
+  {
+    globals->SetSensoricTimerInSeconds(commandValue);
+  }
+  else if (commandText == CommandDebugMessage)
+  {
+    device.debugMessage = commandValue == 1;
+  }
+  else if (commandText == CommandClearEEPRom)
+  {
     DebugMessage("Clearing eeprom");
     ClearStorage();
-    ESP.restart();
+    globals->RestartReq = true;
   }
-  if(commandText == CommandTriggerSensor) GetGlobalVariables()->SensoricTimer.SetForceTrigger();
-  if(commandText == CommandReconectWifi)  {
-    GetGlobalVariables()->WifiTimer.SetForceTrigger();
-    GetGlobalVariables()->initialized;
+  else if (commandText == CommandTriggerSensor)
+  {
+    globals->SensoricTimer.SetForceTrigger();
   }
-  if(commandText == CommandSaveToEEPRom) GetGlobalVariables()->EEPROMWrteReq = true;
-  if(commandText == CommandReboot) ESP.restart();
-  if(commandText == CommandSaveDevice){
-        SaveBaseDevice(GetGlobalVariables()->baseDevice);
-        RegisterBaseDevice(GetGlobalVariables()->baseDevice);
-
+  else if (commandText == CommandReconnectWifi)
+  {
+    RequestWifiReconnect();
   }
-  if(commandText == CommandActivityCheck) SendCommandResponseToServer(commandId, CommandResponseActive);
-  if(commandText == CommandUpdateAvaliable) UpdateOTA(commandId);
-}
-
-void SendCommandResponseToServer(String commandId, String response){
-    if(commandId == ""){
-      DebugMessage("Do not have original command ID. Not sending response to websocket");
-      return;
+  else if (commandText == CommandSaveToEEPRom)
+  {
+    globals->EEPROMWriteReq = true;
+  }
+  else if (commandText == CommandReboot)
+  {
+    globals->RestartReq = true;
+  }
+  else if (commandText == CommandSaveDevice)
+  {
+    SaveBaseDevice(device);
+    RegisterBaseDevice(device);
+  }
+  else if (commandText == CommandActivityCheck)
+  {
+    // the server sends the activity check every hour, it keeps the device clock in sync
+    if (timeCreated > 0)
+    {
+      int64_t driftMs = (int64_t)(timeCreated - globals->dateTime.Now());
+      globals->dateTime.decodeTime(timeCreated);
+      DebugMessage("Time synchronised, difference " + String((long)driftMs) + " ms");
     }
-
-    DynamicJsonDocument doc(512);
-    doc[type] = CommandResponseType;
-    doc[DTSourceId] = commandId;
-    doc[timeCreated] = GetGlobalVariables() -> dateTime.ToJSONString();
-    doc[DTvalueName] = response;
-    doc[DTstringValue] = "";
-    doc[DTnumericValue] = 0;
-    doc[DTvalueUnit] = "";
-    String json;
-    serializeJson(doc, json);
-    doc.clear();
-
-    SendViaWebSocket(json);
-}
-
-
-void UpdateOTA(String commandId){
-  String softwareUrl = GetSoftwareUrl(GetGlobalVariables()->baseDevice);
-
-  if(softwareUrl != ""){
-    DebugMessage("Update url: " + softwareUrl);
-    PerformOTAUpdate(softwareUrl);
-  } else{
-    DebugMessage("Got empty update URL");
+    SendCommandResponseToServer(commandId, IsDeviceHealthy() ? CommandResponseActive : CommandResponseBroken);
+  }
+  else if (commandText == CommandUpdateAvailable)
+  {
+    RequestUpdateCheck();
+  }
+  else
+  {
+    DebugMessage("Unknown command " + commandText);
   }
 }
 
-void PerformOTAUpdate(String githubUrl) {
-HTTPClient http;
-http.begin(githubUrl);  // Initialize HTTP client with the GitHub URL
-
-int httpCode = http.GET();  // Send HTTP GET request to download the file
-
-if (httpCode == HTTP_CODE_OK) {
-  // If the response is successful, proceed with OTA update
-  int contentLength = http.getSize();
-  
-  if (contentLength > 0) {
-    bool canBegin = Update.begin(contentLength);
-    
-    if (canBegin) {
-      DebugMessage("Begin OTA update...");
-      
-      // Fetch the stream from the HTTP response
-      WiFiClient *client = http.getStreamPtr();
-      
-      // Update firmware in chunks
-      size_t written = Update.writeStream(*client);
-      
-      if (written == contentLength) {
-        DebugMessage("Written : " + String(written) + " successfully");
-      } else {
-        DebugMessage("Written only : " + String(written) + "/" + String(contentLength) + ". Retry?");
-      }
-      
-      // End the update process and check the result
-      if (Update.end()) {
-        if (Update.isFinished()) {
-          DebugMessage("Update successfully completed. Sending confirmation");
-          ConfirmUpdate(GetGlobalVariables()->baseDevice);
-          DebugMessage("Update confirmed. Rebooting");
-          ESP.restart();
-        } else {
-          DebugMessage("Update not finished? Something went wrong.");
-        }
-      } else {
-        DebugMessage("Error Occurred. Error #: " + String(Update.getError()));
-      }
-    } else {
-      DebugMessage("Not enough space to begin OTA");
-    }
-  } else {
-    DebugMessage("Content length is not valid");
+void SendCommandResponseToServer(const String &commandId, const char *response)
+{
+  if (commandId.isEmpty())
+  {
+    DebugMessage("Do not have original command ID. Not sending response to websocket");
+    return;
   }
-} else {
-  DebugMessage("Failed to download firmware. HTTP error code: " + String(httpCode));
-}
 
-http.end();  // Close the HTTP connection
+  JsonDocument doc;
+  doc[DTtype] = CommandResponseType;
+  doc[DTSourceId] = commandId;
+  doc[DTtimeCreated] = GetGlobalVariables()->dateTime.ToJSONString();
+  doc[DTvalueName] = response;
+  doc[DTstringValue] = "";
+  doc[DTnumericValue] = 0;
+  doc[DTvalueUnit] = "";
+  String json;
+  serializeJson(doc, json);
+
+  SendViaWebSocket(json);
 }

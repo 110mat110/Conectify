@@ -12,10 +12,6 @@ public class SubscriberProfile : IMappingProfile
         {
             DeviceId = x.Id,
             IsSubedToAll = x.SubscribeToAll,
-            AllDependantIds = (x.Sensors ?? new List<Sensor>()).Select(s => s.Id)
-                .Concat((x.Actuators ?? new List<Actuator>()).Select(a => a.Id))
-                .Concat(new List<Guid>() { x.Id })
-                .ToList(),
             Preferences = (x.Preferences ?? new List<Preference>()).ToList(),
         });
     }

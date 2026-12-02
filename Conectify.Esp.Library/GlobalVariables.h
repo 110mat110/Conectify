@@ -8,37 +8,41 @@
 
 class GlobalVariables{
 public:
-    Sensor *sensorsArr;
-    Actuator *actuatorsArr;
+    Sensor *sensorsArr = nullptr;
+    Actuator *actuatorsArr = nullptr;
     byte sensorsArrSize = 0;
     byte actuatorArrSize = 0;
 
     Time dateTime = Time();
-    BaseDevice baseDevice;
+    BaseDevice baseDevice{};
 
     TickTimer TimeHandler = TickTimer(1);
     TickTimer WifiTimer = TickTimer(120);
     TickTimer SensoricTimer = TickTimer(1);
     TickTimer WebSocketPingTimer = TickTimer(30);
 
-    bool initialized;
-    int ledstate;
+    bool initialized = false;
 
-    bool WiFiRestartReq = false;
-    bool EEPROMWrteReq = false;
+    bool RestartReq = false;
+    bool EEPROMWriteReq = false;
 
     GlobalVariables(){};
 
     void SetLedON();
     void SetLedOFF();
     void InvertLed();
+    // Status LED of the library (WiFi connecting / access point / USB command). pin < 0 turns it off.
+    // Default is GPIO2, active LOW. Call it before StartupMandatoryRoutine.
+    void SetStatusLed(int pin, bool activeLow = true);
     void SetWiFiTimerInSeconds(int secondsPerTimer);
     void SetSensoricTimerInSeconds(int secondsPerTimer);
     bool RestartRequired();
     bool EEPROMWriteRequired();
 
     private:
-    int GVNot(int state);
+    int statusLedPin = 2;
+    bool statusLedActiveLow = true;
+    bool ledOn = false;
     void SetLed();
 };
 

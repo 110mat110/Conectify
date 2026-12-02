@@ -28,5 +28,10 @@ public record UiActuatorResponse
     public Guid? CoverDownSensorId { get; init; }
     public UiValue? CoverDownLatest { get; init; }
 
+    /// <summary>Cover only: the actuator turning the slats, 0-100 % (from the CoverTilt metadata).</summary>
+    public Guid? CoverTiltActuatorId { get; init; }
+    public Guid? CoverTiltSensorId { get; init; }
+    public UiValue? CoverTiltLatest { get; init; }
+
     public IEnumerable<UiIcon> Icons { get; init; } = [];
 }

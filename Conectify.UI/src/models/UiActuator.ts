@@ -17,5 +17,9 @@ export interface UiActuator {
   coverDownActuatorId?: string | null;
   coverDownSensorId?: string | null;
   coverDownLatest?: UiValue | null;
+  // Cover only: the actuator turning the slats, 0-100 % (CoverTilt metadata).
+  coverTiltActuatorId?: string | null;
+  coverTiltSensorId?: string | null;
+  coverTiltLatest?: UiValue | null;
   icons: UiIcon[];
 }

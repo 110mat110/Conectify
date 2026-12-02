@@ -45,5 +45,6 @@ public class Shelly2PMG3 : Shelly
                 ShellyId = 1,
             }
             ];
+        Tilt = CoverTilt.Create();
     }
 }

@@ -14,22 +14,21 @@
 #endif
 #include "ConstantsDeclarations.h"
 
+typedef void (*CommandHandlerFunc)(const String &commandId, const String &commandText, float commandValue, const String &commandTextParam, uint64_t timeCreated);
+typedef void (*ValueHandlerFunc)(String source, float value, String stringValue, String unit);
+
 void RegisterBaseDevice(BaseDevice &baseDevice);
 
 void RegisterSensor(Sensor &sensor, BaseDevice &baseDevice);
-void RegisterActuator(Actuator &sensor, BaseDevice &baseDevice);
+void RegisterActuator(Actuator &actuator, BaseDevice &baseDevice);
 
-void decodeIncomingJson(String incomingJson,   
-    void (*handleFunc)(String commandId, String commandText, float commandValue, String commandTextParam),
-    void (*handleValues)(String source, float value, String stringValue, String unit),
-    Time dateTime,
+void decodeIncomingJson(const String &incomingJson,
+    CommandHandlerFunc handleCommand,
+    ValueHandlerFunc handleValues,
     Actuator* actuators,
     byte actuatorsLength
 );
 
-String RequestTime(BaseDevice baseDevice);
-
-void SendSoftwareVersion(BaseDevice &baseDevice, String swVersion);
-String GetSoftwareUrl(BaseDevice &baseDevice);
-void ConfirmUpdate(BaseDevice &baseDevice);
+// Server time in unix milliseconds, false when the server did not answer
+bool RequestTime(const BaseDevice &baseDevice, uint64_t &serverTimeMs);
 #endif
