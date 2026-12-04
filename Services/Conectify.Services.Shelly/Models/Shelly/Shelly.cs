@@ -10,6 +10,12 @@ public interface IShelly
 
     /// <summary>Slat control of a cover - only on devices that have a cover mode (2PM), null on the others.</summary>
     public CoverTilt? Tilt { get; set; }
+
+    /// <summary>
+    /// Sensor for where a cover stands, 0 % closed - 100 % open - only on devices that have a cover mode (2PM), null on
+    /// the others. Read only: the device knows its position once calibrated.
+    /// </summary>
+    public Guid? CoverPositionSensorId { get; set; }
 }
 
 public class Shelly() : IShelly
@@ -19,6 +25,7 @@ public class Shelly() : IShelly
     public List<DetachedInput> DetachedInputs { get; set; } = [];
     public List<Power> Powers { get; set; } = [];
     public CoverTilt? Tilt { get; set; }
+    public Guid? CoverPositionSensorId { get; set; }
 
     public string Id { get; set; } = null!;
 }

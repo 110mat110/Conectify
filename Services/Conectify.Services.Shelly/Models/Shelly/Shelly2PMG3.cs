@@ -46,5 +46,6 @@ public class Shelly2PMG3 : Shelly
             }
             ];
         Tilt = CoverTilt.Create();
+        CoverPositionSensorId = Guid.NewGuid();
     }
 }

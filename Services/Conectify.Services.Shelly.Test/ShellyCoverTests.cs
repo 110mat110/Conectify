@@ -1,6 +1,8 @@
 using Conectify.Services.Library;
 using Conectify.Services.Shelly.Models.Shelly;
 using Conectify.Services.Shelly.Services;
+using Conectify.Shared.Library.Models;
+using Conectify.Shared.Library.Models.Services;
 using Conectify.Shared.Library.Models.Values;
 using Conectify.Shared.Library.Models.Websocket;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,8 +12,11 @@ using DbEvent = Conectify.Database.Models.Values.Event;
 
 namespace Conectify.Services.Shelly.Test;
 
-/// <summary>Slats of a 2PM in cover mode: what the device reports reaches the tilt sensor, the tilt actuator turns them.</summary>
-public class ShellyCoverTiltTests
+/// <summary>
+/// A 2PM in cover mode: position and slats the device reports reach their sensors, the tilt actuator turns the slats,
+/// and all of it is linked to the "up" actuator, which the UI shows as the one cover control.
+/// </summary>
+public class ShellyCoverTests
 {
     private readonly WebsocketCache cache = new(new ServiceCollection().BuildServiceProvider());
     private readonly IServicesWebsocketClient client = A.Fake<IServicesWebsocketClient>();
@@ -19,7 +24,7 @@ public class ShellyCoverTiltTests
     private readonly List<WebsocketEvent> sent = [];
     private readonly Shelly2PMG3 twoPm = new("Obyvacka", "shelly2pmg3-test");
 
-    public ShellyCoverTiltTests()
+    public ShellyCoverTests()
     {
         A.CallTo(() => client.SendMessageAsync(A<WebsocketEvent>._, A<CancellationToken>._))
             .Invokes((WebsocketEvent e, CancellationToken _) => sent.Add(e))
@@ -47,6 +52,54 @@ public class ShellyCoverTiltTests
         $$$"""{"src":"shelly2pmg3-test","dst":"conectify","method":"{{{method}}}","params":{"ts":1764590400.12,"cover:0":{{{cover}}}}}""";
 
     private List<float?> TiltReported() => sent.Where(e => e.SourceId == twoPm.Tilt!.SensorId).Select(e => e.NumericValue).ToList();
+
+    private List<float?> PositionReported() => sent.Where(e => e.SourceId == twoPm.CoverPositionSensorId).Select(e => e.NumericValue).ToList();
+
+    [Fact]
+    public async Task CalibratedCover_ReportsItsPosition_AndARepeatOnReconnectIsNot()
+    {
+        var device = Register();
+
+        await Connect(device,
+            Cover("NotifyStatus", """{"id":0,"state":"closing","current_pos":80}"""),
+            Cover("NotifyStatus", """{"id":0,"state":"stopped","current_pos":30}"""),
+            Cover("NotifyStatus", """{"id":0,"apower":0}"""));
+        await Connect(device, Cover("NotifyFullStatus", """{"id":0,"state":"stopped","current_pos":30}"""));
+
+        Assert.Equal([80f, 30f], PositionReported());
+    }
+
+    [Fact]
+    public async Task UncalibratedCover_ReportsNoPosition()
+    {
+        var device = Register();
+
+        await Connect(device,
+            Cover("NotifyFullStatus", """{"id":0,"state":"stopped","current_pos":null}"""),
+            Cover("NotifyStatus", """{"id":0,"state":"open"}"""));
+
+        Assert.Empty(PositionReported());
+    }
+
+    [Fact]
+    public async Task CoverMode_LinksDownTiltAndPositionToTheUpActuator()
+    {
+        List<Tuple<Guid, MetadataServiceConnector>> written = [];
+        A.CallTo(() => connector.LoadActuatorMetadata(A<Guid>._, A<CancellationToken>._)).Returns(Enumerable.Empty<ApiMetadata>());
+        A.CallTo(() => connector.SendMetadataForActuator(A<List<Tuple<Guid, MetadataServiceConnector>>>._, A<CancellationToken>._))
+            .Invokes((List<Tuple<Guid, MetadataServiceConnector>> metadata, CancellationToken _) => written.AddRange(metadata))
+            .Returns(true);
+        var device = Register();
+
+        await Connect(device, Cover("NotifyFullStatus", """{"id":0,"state":"stopped","current_pos":30}"""));
+
+        Assert.All(written, w => Assert.Equal(twoPm.Switches[0].ActuatorId, w.Item1));
+        var links = written.ToDictionary(w => w.Item2.MetadataName, w => w.Item2.StringValue);
+        Assert.Equal("Cover", links["IOType"]);
+        Assert.Equal(twoPm.Switches[1].ActuatorId.ToString(), links["CoverDown"]);
+        Assert.Equal(twoPm.Tilt!.ActuatorId.ToString(), links["CoverTilt"]);
+        Assert.Equal(twoPm.CoverPositionSensorId.ToString(), links["CoverPosition"]);
+    }
 
     [Fact]
     public async Task SlatPosition_IsReportedToTheTiltSensor_AndARepeatOnReconnectIsNot()

@@ -85,12 +85,16 @@
         </div>
       }
       @for (item of gridItems; track trackDevice($index, item)) {
+        @let place = placeOf(item);
         <div class="map-pin"
-          [style.left.%]="mapPercent(item.dashboardDevice.posX)"
-          [style.top.%]="mapPercent(item.dashboardDevice.posY)"
+          [class.pin-hidden]="place.state === 'hidden'"
+          [class.pin-raised]="place.state === 'ring' || place.state === 'focused'"
+          [attr.data-cluster]="place.cluster"
+          [style.left]="place.left"
+          [style.top]="place.top"
           cdkDrag cdkDragBoundary=".map-canvas" [cdkDragDisabled]="!params.editable"
           (cdkDragEnded)="mapDragEnd($event, item.dashboardDevice, mapCanvas)">
-          <div class="map-pin-body"><div class="map-pin-inner">
+          <div class="map-pin-body"><div class="map-pin-inner" #pinInner [attr.data-pin]="item.dashboardDevice.id">
             @if (params.editable) {
               <button class="map-pin-remove" aria-label="Remove"
                 (click)="remove(item.dashboardDevice.id)">
@@ -98,13 +102,41 @@
               </button>
             }
             @if (item.sourceType === 'sensor') {
-              <app-sensor-cube [sensorInput]="item.sensorCube!" [params]="params" [compact]="true"></app-sensor-cube>
+              <app-sensor-cube [sensorInput]="item.sensorCube!" [params]="params" [compact]="true"
+                (menuOpenChange)="onPinMenu(item, $event)"></app-sensor-cube>
             }
             @if (item.sourceType === 'actuator') {
-              <app-actuator-cube [actuatorId]="item.actuatorCube!" [params]="params" [compact]="true"></app-actuator-cube>
+              <app-actuator-cube [actuatorId]="item.actuatorCube!" [params]="params" [compact]="true"
+                (menuOpenChange)="onPinMenu(item, $event)"></app-actuator-cube>
             }
           </div></div>
         </div>
+      }
+      <!-- Pins that really cover one another: one "…" pin. Opened, they spread on a ring around it, and each still
+      opens its own radial menu, which then takes the middle. Not while arranging the map - every pin can be dragged. -->
+      @if (!params.editable) {
+        @for (cluster of clusters; track cluster.key) {
+          <div class="map-pin" [attr.data-cluster]="cluster.key"
+            [class.pin-hidden]="openCluster === cluster.key && !!focusedPin"
+            [style.left.%]="cluster.x" [style.top.%]="cluster.y">
+            <div class="map-pin-body"><div class="map-pin-inner">
+              <div class="pin">
+                <button class="pin-face round" [class.lit]="openCluster === cluster.key"
+                  [matTooltip]="cluster.label" matTooltipShowDelay="400" [matTooltipDisabled]="openCluster === cluster.key"
+                  [attr.aria-label]="cluster.label" [attr.aria-expanded]="openCluster === cluster.key"
+                  (click)="toggleCluster(cluster)">
+                  <mat-icon>more_horiz</mat-icon>
+                </button>
+                <span class="map-cluster-count">{{ cluster.size }}</span>
+                @if (openCluster === cluster.key && !focusedPin) {
+                  <div class="radial-menu" [style.--radial-r]="cluster.radius">
+                    <div class="radial-ring"></div>
+                  </div>
+                }
+              </div>
+            </div></div>
+          </div>
+        }
       }
     </div>
   </div>

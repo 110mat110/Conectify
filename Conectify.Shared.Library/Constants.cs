@@ -40,6 +40,9 @@ public static class Constants
         /// <summary>On a "Cover" actuator (the "up" direction): StringValue = id of the actuator turning the slats (0-100 %).</summary>
         public const string CoverTilt = "CoverTilt";
 
+        /// <summary>On a "Cover" actuator (the "up" direction): StringValue = id of the sensor with its position (0 % closed - 100 % open).</summary>
+        public const string CoverPosition = "CoverPosition";
+
         public const string DefaultIOType = "-1";
     }
 }

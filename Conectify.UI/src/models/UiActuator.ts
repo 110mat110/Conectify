@@ -21,5 +21,8 @@ export interface UiActuator {
   coverTiltActuatorId?: string | null;
   coverTiltSensorId?: string | null;
   coverTiltLatest?: UiValue | null;
+  // Cover only: the sensor with its position, 0 % closed - 100 % open (CoverPosition metadata).
+  coverPositionSensorId?: string | null;
+  coverPositionLatest?: UiValue | null;
   icons: UiIcon[];
 }

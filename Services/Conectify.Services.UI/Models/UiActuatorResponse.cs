@@ -33,5 +33,9 @@ public record UiActuatorResponse
     public Guid? CoverTiltSensorId { get; init; }
     public UiValue? CoverTiltLatest { get; init; }
 
+    /// <summary>Cover only: the sensor with its position, 0 % closed - 100 % open (from the CoverPosition metadata).</summary>
+    public Guid? CoverPositionSensorId { get; init; }
+    public UiValue? CoverPositionLatest { get; init; }
+
     public IEnumerable<UiIcon> Icons { get; init; } = [];
 }

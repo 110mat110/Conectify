@@ -17,13 +17,14 @@ public static class UiCubeMapper
     private const string IoTypeMeta = "IOType";
     private const string CoverDownMeta = Constants.Metadatas.CoverDown;
     private const string CoverTiltMeta = Constants.Metadatas.CoverTilt;
+    private const string CoverPositionMeta = Constants.Metadatas.CoverPosition;
 
     public const int CoverIoType = 5;
 
     // Metadata we consume here - excluded from the icon list since it never maps to an icon.
     private static readonly HashSet<string> ControlMeta = new(StringComparer.Ordinal)
     {
-        VisibleMeta, NameMeta, ThresholdMeta, IoTypeMeta, CoverDownMeta, CoverTiltMeta,
+        VisibleMeta, NameMeta, ThresholdMeta, IoTypeMeta, CoverDownMeta, CoverTiltMeta, CoverPositionMeta,
     };
 
     private static bool IsCoverDown(ApiMetadata m) =>
@@ -39,6 +40,10 @@ public static class UiCubeMapper
     /// <summary>The actuator turning the cover's slats (CoverTilt metadata). Null when the metadata is missing or bad.</summary>
     public static Guid? CoverTilt(IReadOnlyCollection<ApiMetadata> metadata) =>
         Guid.TryParse(metadata.FirstOrDefault(m => m.Name == CoverTiltMeta)?.StringValue, out var id) ? id : null;
+
+    /// <summary>The sensor with the cover's position (CoverPosition metadata). Null when the metadata is missing or bad.</summary>
+    public static Guid? CoverPosition(IReadOnlyCollection<ApiMetadata> metadata) =>
+        Guid.TryParse(metadata.FirstOrDefault(m => m.Name == CoverPositionMeta)?.StringValue, out var id) ? id : null;
 
     public static bool IsVisible(IReadOnlyCollection<ApiMetadata> metadata)
     {

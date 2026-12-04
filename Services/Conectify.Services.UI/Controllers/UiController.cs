@@ -55,7 +55,8 @@ public class UiController(
             .Where(x => UiCubeMapper.IoType(x.Metadata).IoType == UiCubeMapper.CoverIoType)
             .ToDictionary(x => x.Id, x => (
                 Down: Partner(UiCubeMapper.CoverDown(x.Metadata), x.Id),
-                Tilt: Partner(UiCubeMapper.CoverTilt(x.Metadata), x.Id)));
+                Tilt: Partner(UiCubeMapper.CoverTilt(x.Metadata), x.Id),
+                Position: UiCubeMapper.CoverPosition(x.Metadata)));
         var absorbed = covers.Values
             .SelectMany(c => new[] { c.Down, c.Tilt })
             .OfType<Guid>()
@@ -64,6 +65,8 @@ public class UiController(
         var sensorIds = activeActuatorIds
             .Concat(absorbed)
             .Select(id => metadataCache.GetActuatorSensorId(id))
+            // The position is a sensor of its own, not an actuator's.
+            .Concat(covers.Values.Select(c => c.Position).OfType<Guid>())
             .Where(id => id != Guid.Empty)
             .Distinct()
             .ToList();
@@ -83,6 +86,11 @@ public class UiController(
             covers.TryGetValue(id, out var cover);
             var (downId, downSensorId, downLatest) = PartnerState(cover.Down);
             var (tiltId, tiltSensorId, tiltLatest) = PartnerState(cover.Tilt);
+            ApiEvent? positionLatest = null;
+            if (cover.Position is Guid positionSensorId)
+            {
+                latestValues.TryGetValue(positionSensorId, out positionLatest);
+            }
 
             return new UiActuatorResponse
             {
@@ -104,6 +112,8 @@ public class UiController(
                 CoverTiltActuatorId = tiltId,
                 CoverTiltSensorId = tiltSensorId,
                 CoverTiltLatest = tiltLatest,
+                CoverPositionSensorId = cover.Position,
+                CoverPositionLatest = UiCubeMapper.ToUiValue(positionLatest),
                 Icons = UiCubeMapper.Icons(metadata),
             };
         }).ToList();

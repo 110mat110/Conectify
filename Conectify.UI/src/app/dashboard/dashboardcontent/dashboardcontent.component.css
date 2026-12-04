@@ -216,3 +216,35 @@ app-automatization-component {
   width: 12px;
   height: 12px;
 }
+
+/* Overlapping pins behind their "…" pin: hidden, not removed - they keep their size for the next measurement and
+   keep receiving live values. */
+.map-pin.pin-hidden {
+  visibility: hidden;
+}
+
+/* The pins of an open cluster, on its ring or in its middle - above the ring (z-index 100) and the other pins. */
+.map-pin.pin-raised {
+  z-index: 101;
+}
+
+.map-pin.pin-raised .map-pin-inner {
+  animation: radial-pop 0.18s ease-out both;
+}
+
+/* How many pins a "…" pin stands for */
+.map-cluster-count {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background-color: var(--color-accent);
+  color: white;
+  font: 600 10px/16px Roboto, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}

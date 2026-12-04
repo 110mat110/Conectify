@@ -1,4 +1,4 @@
-import { Component, ElementRef, Input, NgZone, OnChanges, OnInit, Renderer2, SimpleChanges, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ElementRef, EventEmitter, Input, NgZone, OnChanges, OnInit, Output, Renderer2, SimpleChanges, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Sensor } from 'src/models/sensor';
 import { Device } from 'src/models/thing';
 import { BEFetcherService } from '../befetcher.service';
@@ -29,6 +29,8 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
   @Input() params?: DashboardParams;
   // Compact form for the map dashboard: a small chip with the value, the rest in a radial menu.
   @Input() compact = false;
+  // The radial menu of the compact form opened / closed - a map cluster moves the pin to its centre meanwhile.
+  @Output() menuOpenChange = new EventEmitter<boolean>();
   public sensors: SensorData[] = [];
   public device?: Device;
   public valsReady: boolean = false;
@@ -65,7 +67,7 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
     renderer: Renderer2,
     zone: NgZone
   ) {
-    this.menu = new PinMenu(host, renderer, zone);
+    this.menu = new PinMenu(host, renderer, zone, open => this.menuOpenChange.emit(open));
   }
 
   HandleIncomingValue(msg: any): void {

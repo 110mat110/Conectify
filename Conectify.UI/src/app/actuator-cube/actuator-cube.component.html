@@ -115,6 +115,9 @@
         <div class="iotype-controls">
           <div class="cube-value">
             <span class="value-chip">{{ coverDirection === 'up' ? 'Opening' : coverDirection === 'down' ? 'Closing' : 'Stopped' }}</span>
+            @if (coverClosed !== null) {
+              <span class="value-chip">Closed {{ coverClosed }} %</span>
+            }
             @if (!coverDownActuatorId) {
               <span class="value-label">CoverDown metadata missing</span>
             }
@@ -199,6 +202,12 @@ levels, colours, cover directions and the like are in a radial menu around the c
             <div class="radial-row">
               <span>Status</span>
               <b>{{ coverDirection === 'up' ? 'Opening' : coverDirection === 'down' ? 'Closing' : 'Stopped' }}</b>
+            </div>
+          }
+          @if (iotype === IOType.Cover && coverClosed !== null) {
+            <div class="radial-row">
+              <span>Closed</span>
+              <b>{{ coverClosed }} %</b>
             </div>
           }
           @if (iotype === IOType.Cover && hasTilt) {

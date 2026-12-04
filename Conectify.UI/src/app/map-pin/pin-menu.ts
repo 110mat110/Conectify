@@ -15,25 +15,38 @@ export class PinMenu {
   private swallowNextClick = false;
   private unlisten: (() => void)[] = [];
 
-  constructor(private host: ElementRef<HTMLElement>, private renderer: Renderer2, private zone: NgZone) {}
+  /**
+   * @param onChange Told whenever the menu opens or closes - a map cluster follows the menus of its pins.
+   * @param contains What counts as a click inside; the host element by default. A cluster's menu spans
+   * several pins that are not inside one another.
+   */
+  constructor(private host: ElementRef<HTMLElement>, private renderer: Renderer2, private zone: NgZone,
+    private onChange?: (open: boolean) => void, private contains?: (target: Node) => boolean) {}
 
   open(): void {
     if (this.isOpen) return;
     this.isOpen = true;
     this.unlisten = [
       this.renderer.listen('document', 'pointerdown', (ev: PointerEvent) => {
-        if (!this.host.nativeElement.contains(ev.target as Node)) this.close();
+        if (!this.isInside(ev.target as Node)) this.close();
       }),
       this.renderer.listen('document', 'keydown', (ev: KeyboardEvent) => {
         if (ev.key === 'Escape') this.close();
       }),
     ];
+    this.onChange?.(true);
   }
 
   close(): void {
+    const wasOpen = this.isOpen;
     this.isOpen = false;
     this.unlisten.forEach(u => u());
     this.unlisten = [];
+    if (wasOpen) this.onChange?.(false);
+  }
+
+  private isInside(target: Node): boolean {
+    return this.contains ? this.contains(target) : this.host.nativeElement.contains(target);
   }
 
   toggle(): void {

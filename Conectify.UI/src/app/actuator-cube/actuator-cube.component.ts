@@ -1,5 +1,5 @@
 import { Overlay } from '@angular/cdk/overlay';
-import { Component, ElementRef, Input, NgZone, OnDestroy, OnInit, Renderer2, ViewContainerRef, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ElementRef, EventEmitter, Input, NgZone, OnDestroy, OnInit, Output, Renderer2, ViewContainerRef, ChangeDetectionStrategy } from '@angular/core';
 import { Actuator } from 'src/models/actuator';
 import { IOType } from 'src/models/IOType';
 import { Metadata } from 'src/models/metadata';
@@ -30,6 +30,8 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
   @Input() params?: DashboardParams;
   // Compact form for the map dashboard: a toggle chip, the rest in a radial menu.
   @Input() compact = false;
+  // The radial menu of the compact form opened / closed - a map cluster moves the pin to its centre meanwhile.
+  @Output() menuOpenChange = new EventEmitter<boolean>();
   public actuator?: Actuator;
   public device?: Device;
   public latestVal?: UiValue;
@@ -52,6 +54,9 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
   coverTiltActuatorId?: string;
   coverTiltSensorId?: string;
   coverTiltVal?: UiValue;
+  // Cover position as the device counts it, 0 closed - 100 open (CoverPosition metadata, a sensor).
+  coverPositionSensorId?: string;
+  coverPositionVal?: UiValue;
 
   readonly IOType = IOType;
   readonly menu: PinMenu;
@@ -63,7 +68,7 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
 
   constructor(public messenger: MessagesService, private websocketService: WebsocketService, private be: BEFetcherService, public overlay: Overlay, public viewContainerRef: ViewContainerRef, private output: OutputCreatorService, private router: Router,
     private iconService: MetadataIconService, host: ElementRef<HTMLElement>, renderer: Renderer2, zone: NgZone) {
-    this.menu = new PinMenu(host, renderer, zone);
+    this.menu = new PinMenu(host, renderer, zone, open => this.menuOpenChange.emit(open));
   }
 
   ngOnInit(): void {
@@ -94,6 +99,9 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
     }
     if (id && this.coverTiltSensorId && id == this.coverTiltSensorId) {
       this.coverTiltVal = msg;
+    }
+    if (id && this.coverPositionSensorId && id == this.coverPositionSensorId) {
+      this.coverPositionVal = msg;
     }
   }
 
@@ -137,6 +145,8 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
     this.coverTiltActuatorId = preloaded.coverTiltActuatorId ?? undefined;
     this.coverTiltSensorId = preloaded.coverTiltSensorId ?? undefined;
     this.coverTiltVal = preloaded.coverTiltLatest ?? undefined;
+    this.coverPositionSensorId = preloaded.coverPositionSensorId ?? undefined;
+    this.coverPositionVal = preloaded.coverPositionLatest ?? undefined;
     if (this.actuatorId) {
       this.actuatorId.visible = preloaded.visible;
     }
@@ -256,6 +266,12 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
     if (this.coverTiltActuatorId) this.sendTo(this.coverTiltActuatorId, "", Number(value));
   }
 
+  /** How far the cover is down, 0 (open) - 100 % (closed) - the device counts the other way. Calibrated covers only. */
+  get coverClosed(): number | null {
+    const position = this.coverPositionVal?.numericValue;
+    return position == null ? null : Math.round(100 - position);
+  }
+
   send(stringvalue: string, numericValue: string): void {
     var number = Number(numericValue);
     this.sendn(stringvalue, number);
@@ -299,6 +315,12 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
         this.coverTiltSensorId = tilt.sensorId;
         this.be.getLatestSensorValue(tilt.sensorId).subscribe(v => this.coverTiltVal = v);
       });
+    }
+
+    var coverPositionMetadata = this.metadatas.find(x => x.name === "CoverPosition");
+    if (this.iotype === IOType.Cover && coverPositionMetadata?.stringValue) {
+      this.coverPositionSensorId = coverPositionMetadata.stringValue;
+      this.be.getLatestSensorValue(coverPositionMetadata.stringValue).subscribe(v => this.coverPositionVal = v);
     }
   }
 

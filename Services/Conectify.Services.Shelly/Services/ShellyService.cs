@@ -292,6 +292,12 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             await SendCoverState(parameters.Cover0.State, shelly, snapshot);
         }
 
+        // Only a calibrated cover knows its position - one that is not never gets a position reading.
+        if (parameters.Cover0?.CurrentPos is int position && shelly.Shelly.CoverPositionSensorId is Guid positionSensorId)
+        {
+            await SendState(positionSensorId, "Position", position, snapshot);
+        }
+
         // Only a cover with slat control reports slats at all - one without it never gets a tilt reading.
         if (parameters.Cover0?.SlatPos is float slat && shelly.Shelly.Tilt is { } tilt)
         {
@@ -672,13 +678,14 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
     private const string IoTypeMetadata = "IOType";
     private const string CoverDownMetadata = Constants.Metadatas.CoverDown;
     private const string CoverTiltMetadata = Constants.Metadatas.CoverTilt;
+    private const string CoverPositionMetadata = Constants.Metadatas.CoverPosition;
     private static readonly TimeSpan MetadataSyncRetry = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan MetadataSyncTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Shapes the 2PM's actuators after the mode it runs in, through the same metadata a person would set by hand:
-    /// in cover mode SW-0 gets IOType "Cover", CoverDown = SW-1 and CoverTilt = the tilt actuator, so the UI shows one
-    /// up/stop/down control with a slat slider. Back in
+    /// in cover mode SW-0 gets IOType "Cover", CoverDown = SW-1, CoverTilt = the tilt actuator and CoverPosition = the
+    /// position sensor, so the UI shows one up/stop/down control with the position and a slat slider. Back in
     /// switch mode only an IOType "Cover" is turned back into "Binary" - a type set by hand is left alone. Runs once
     /// per mode change (and once after this service starts), only writes what differs.
     /// </summary>
@@ -727,6 +734,16 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
                         toSend.Add(new(up, new MetadataServiceConnector { MetadataName = CoverTiltMetadata, StringValue = tilt.ActuatorId.ToString() }));
                     }
                 }
+
+                // A sensor, not an actuator - the position is only shown. Linked on every cover, like the slats.
+                if (shelly.Shelly.CoverPositionSensorId is Guid positionSensorId)
+                {
+                    var coverPosition = metadata.FirstOrDefault(m => m.Name == CoverPositionMetadata)?.StringValue;
+                    if (!Guid.TryParse(coverPosition, out var linkedPosition) || linkedPosition != positionSensorId)
+                    {
+                        toSend.Add(new(up, new MetadataServiceConnector { MetadataName = CoverPositionMetadata, StringValue = positionSensorId.ToString() }));
+                    }
+                }
             }
             else if (ioType == "Cover")
             {
@@ -736,7 +753,7 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
             if (toSend.Count > 0 && !await connectorService.SendMetadataForActuator(toSend, timeout.Token))
             {
                 logger.LogWarning("Shelly {id}: actuator metadata for {mode} mode were not fully written{hint}", shelly.ShellyId,
-                    isCover ? "cover" : "switch", isCover ? " - do the CoverDown and CoverTilt metadata types exist and are they exclusive?" : "");
+                    isCover ? "cover" : "switch", isCover ? " - do the CoverDown, CoverTilt and CoverPosition metadata types exist and are they exclusive?" : "");
                 shelly.LastMetadataSyncFailure = DateTimeOffset.Now;
                 return;
             }
