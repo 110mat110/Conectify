@@ -34,7 +34,7 @@ public class WeatherFetcher(IServicesWebsocketClient websocketClient, Configurat
             await SendValue(configuration.SunIntensitySensorId, "Sun intensity", current.GetProperty("shortwave_radiation").GetSingle(), "W/m²");
             await SendValue(configuration.RainSensorId, "Rain", current.GetProperty("rain").GetSingle(), "mm");
 
-            var (azimuth, elevation) = GetSunPosition(DateTimeOffset.UtcNow, configuration.Latitude, configuration.Longitude);
+            var (azimuth, elevation) = SunCalculator.GetSunPosition(DateTimeOffset.UtcNow, configuration.Latitude, configuration.Longitude);
             await SendValue(configuration.SunAzimuthSensorId, "Sun azimuth", (float)azimuth, "°");
             await SendValue(configuration.SunElevationSensorId, "Sun elevation", (float)elevation, "°");
 
@@ -163,29 +163,4 @@ public class WeatherFetcher(IServicesWebsocketClient websocketClient, Configurat
         };
         await websocketClient.SendMessageAsync(value);
     }
-
-    private static (double Azimuth, double Elevation) GetSunPosition(DateTimeOffset time, double latitude, double longitude)
-    {
-        // NOAA solar position approximation, accurate to a fraction of a degree
-        var d = time.UtcDateTime.ToOADate() + 2415018.5 - 2451545.0;
-        var meanAnomaly = DegToRad((357.529 + 0.98560028 * d) % 360);
-        var meanLongitude = (280.459 + 0.98564736 * d) % 360;
-        var eclipticLongitude = DegToRad((meanLongitude + 1.915 * Math.Sin(meanAnomaly) + 0.020 * Math.Sin(2 * meanAnomaly)) % 360);
-        var obliquity = DegToRad(23.439 - 0.00000036 * d);
-
-        var rightAscension = Math.Atan2(Math.Cos(obliquity) * Math.Sin(eclipticLongitude), Math.Cos(eclipticLongitude));
-        var declination = Math.Asin(Math.Sin(obliquity) * Math.Sin(eclipticLongitude));
-
-        var siderealTime = ((18.697374558 + 24.06570982441908 * d) % 24) * 15 + longitude;
-        var hourAngle = DegToRad(siderealTime) - rightAscension;
-
-        var latRad = DegToRad(latitude);
-        var elevation = Math.Asin(Math.Sin(latRad) * Math.Sin(declination) + Math.Cos(latRad) * Math.Cos(declination) * Math.Cos(hourAngle));
-        var azimuth = Math.Atan2(Math.Sin(hourAngle), Math.Cos(hourAngle) * Math.Sin(latRad) - Math.Tan(declination) * Math.Cos(latRad));
-
-        return ((RadToDeg(azimuth) + 180 + 360) % 360, RadToDeg(elevation));
-    }
-
-    private static double DegToRad(double degrees) => degrees * Math.PI / 180;
-    private static double RadToDeg(double radians) => radians * 180 / Math.PI;
 }

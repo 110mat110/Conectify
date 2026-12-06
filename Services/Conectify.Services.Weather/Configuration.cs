@@ -16,4 +16,5 @@ public class Configuration(IConfiguration configuration) : Library.Configuration
     public Guid RainSensorId { get; set; }
     public Guid RainForecastSensorId { get; set; }
     public Guid WarningSensorId { get; set; }
+    public Guid IsDaySensorId { get; set; }
 }

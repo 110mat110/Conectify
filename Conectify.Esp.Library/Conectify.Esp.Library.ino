@@ -31,6 +31,8 @@
 #define LED_WARMUP_PERIOD_MS 3000UL // white breathing period while the gas sensor warms up
 
 #define I2C_FREQ 100000UL  // BME680 supports up to 3.4 MHz, 100 kHz is the standard mode
+#define BME_I2C_ADDRESS  BME68X_DEFAULT_ADDRESS // 0x77, some modules use 0x76
+#define BME_OVERSAMPLING BME680_OS_2X
 
 // BME680 corrections
 #define TEMP_OFFSET         -1.3f  // °C, the sensor is warmed up by the ESP inside the case
@@ -43,6 +45,7 @@
 // the values are only published when SensoricTimer triggers.
 #define BME_SAMPLE_INTERVAL_MS 5000UL
 #define BME_READ_MARGIN_MS     20UL   // extra wait after the conversion time reported by the driver
+#define BME_MAX_READ_FAILURES  3      // failed readings in a row after which the sensor is considered lost
 #define SMOOTHING_TAU_S        60.0f  // smoothing of temperature / humidity / pressure
 
 // Gas sensor auto-calibration
@@ -63,16 +66,23 @@
 #define GAS_PREFS_KEY            "baseline1"            // change when the compensation formula changes
 
 Adafruit_BME680 bme(&Wire); // I2C
-bool bmeReady = false;
+bool bmeReady = false;          // false while the sensor is missing, it is searched for again every BME_SAMPLE_INTERVAL_MS
 bool bmeIsReading = false;
+unsigned long bmeLastInitMs = 0;
 unsigned long bmeLastStartMs = 0;
 unsigned long bmeReadyAtMs = 0;
 unsigned long bmeLastSampleMs = 0;
+int bmeReadFailures = 0;
 
-float smoothedTemp = NAN;      // °C, offset applied
+// Oversampling bits of the ctrl_meas register as InitBme680 sets them. After a power glitch (bad contact)
+// the sensor answers again, but with its registers at defaults: 0 there means the measurements are skipped
+// and the sensor reports a constant temperature instead of the real one.
+const uint8_t BmeCtrlMeasConfigured = (BME_OVERSAMPLING << 5) | (BME_OVERSAMPLING << 2);
+const uint8_t BmeCtrlMeasOversamplingMask = 0xFC;
+
+float smoothedTemp = NAN;      // °C, offset applied, NAN while there is no valid measurement
 float smoothedHum = NAN;       // %rH, offset applied
 float smoothedPressure = NAN;  // Pa, station pressure
-float hum = 0.0f;
 float aqi = NAN;               // NAN until the gas sensor is warmed up
 
 float hum_weighting = 0.25f; // so hum effect is 25% of the total air quality score
@@ -89,7 +99,11 @@ bool gasBaselineDirty = false;
 bool ledcInitialized[3] = { false, false, false };
 int ledLastDuty[3] = { -1, -1, -1 };
 
+bool InitBme680();
+int ReadBmeRegister(uint8_t reg);
 void ServiceBme680();
+void OnBmeReadFailed(const String &reason);
+void SetBmeLost(const String &reason);
 void ProcessBmeSample(unsigned long now);
 void UpdateGasCalibration(uint32_t gasResistance, float rawTemp, float rawHum, float dtS, unsigned long now);
 float CalculateAQI(float lnGasRatio, float humidity);
@@ -157,33 +171,56 @@ void UserSetupRoutines()
     }
   }
 
-  Wire.begin(6, 7, I2C_FREQ);
-  if (!bme.begin())
-  {
-    DebugMessage("Could not find a valid BME680 sensor, check wiring!");
+  LoadGasBaseline();
+  gasLastSaveMs = millis();
 
-    for (int i = 0; i < 5; i++)
-    {
-      setLed(Red, 100);
-      delay(500);
-      setLed(Red, 0);
-      delay(500);
-    }
-    ESP.restart();
+  // Without the sensor the device keeps running (WiFi, configuration, updates) and searches for it again,
+  // the BME680 values are not published meanwhile, so the server reports the device as broken.
+  Wire.begin(6, 7, I2C_FREQ);
+  if (!InitBme680())
+  {
+    DebugMessage("BME680 not found (SDA 6, SCL 7, " + String(I2C_FREQ) + " Hz), check wiring! Searching for it again every " + String(BME_SAMPLE_INTERVAL_MS / 1000) + " s");
+  }
+}
+
+// Finds and configures the sensor, also after it was lost (bad contact, power glitch)
+bool InitBme680()
+{
+  bmeLastInitMs = millis();
+  if (!bme.begin(BME_I2C_ADDRESS))
+  {
+    return false;
   }
 
-  // Set up oversampling and filter initialization
-  bme.setTemperatureOversampling(BME680_OS_2X);
-  bme.setHumidityOversampling(BME680_OS_2X);
-  bme.setPressureOversampling(BME680_OS_2X);
+  bme.setTemperatureOversampling(BME_OVERSAMPLING);
+  bme.setHumidityOversampling(BME_OVERSAMPLING);
+  bme.setPressureOversampling(BME_OVERSAMPLING);
   bme.setIIRFilterSize(BME680_FILTER_SIZE_1);
   bme.setGasHeater(320, 150); // 320*C for 150 ms
   bme.setODR(BME68X_ODR_250_MS);
-  bmeReady = true;
+  if ((ReadBmeRegister(BME68X_REG_CTRL_MEAS) & BmeCtrlMeasOversamplingMask) != BmeCtrlMeasConfigured)
+  {
+    return false; // the contact was lost again while configuring, -1 (no answer) does not match either
+  }
 
-  LoadGasBaseline();
-  gasWarmupStartMs = millis();
-  gasLastSaveMs = gasWarmupStartMs;
+  bmeReady = true;
+  bmeIsReading = false;
+  bmeReadFailures = 0;
+  bmeLastStartMs = 0;
+  bmeLastSampleMs = 0;         // the first sample is published right away
+  gasWarmupStartMs = millis(); // after a power-up the heater plate has to settle again
+  DebugMessage("BME680 ready");
+  return true;
+}
+
+// The driver offers no register access, the register is read over Wire directly. -1 when the sensor does not answer.
+int ReadBmeRegister(uint8_t reg)
+{
+  Wire.beginTransmission(BME_I2C_ADDRESS);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return -1;
+  if (Wire.requestFrom((uint8_t)BME_I2C_ADDRESS, (uint8_t)1) != 1) return -1;
+  return Wire.read();
 }
 
 // Then declare all sensors and actuators
@@ -214,7 +251,14 @@ void UserLoopRoutines()
 
 void UpdateLeds(float light)
 {
-  if (hum > 65)
+  if (!bmeReady)
+  {
+    // sensor missing, red blinks once a second
+    setLed(Red, (millis() / 500) % 2 == 0 ? light : 0);
+    setLed(Green, 0);
+    setLed(Blue, 0);
+  }
+  else if (smoothedHum > 65)
   {
     setLed(Red, 0);
     setLed(Green, 0);
@@ -265,7 +309,7 @@ void PublishValues(float light)
     DebugMessage("AQI: gas " + String(lastGasResistance) + " Ohm, filtered " + String(gasFiltered, 3) + ", baseline " + String(gasBaseline, 3) + ", ratio " + String(expf(gasFiltered - gasBaseline) * 100.0f, 1) + " %, AQI " + String(aqi, 1));
     GetGlobalVariables()->sensorsArr[3].SetNumericValue(aqi);
   }
-  else
+  else if (bmeReady)
   {
     DebugMessage("AQI: gas sensor warming up, gas " + String(lastGasResistance) + " Ohm");
   }
@@ -286,12 +330,17 @@ float AbsoluteHumidity(float tempC, float relHum)
   return 216.7f * (relHum / 100.0f * saturation) / (273.15f + tempC);
 }
 
-// Non-blocking BME680 reading, a new measurement starts every BME_SAMPLE_INTERVAL_MS
+// Non-blocking BME680 reading, a new measurement starts every BME_SAMPLE_INTERVAL_MS.
+// A missing or lost sensor is searched for again in the same rhythm.
 void ServiceBme680()
 {
-  if (!bmeReady) return;
-
   unsigned long now = millis();
+  if (!bmeReady)
+  {
+    if (now - bmeLastInitMs >= BME_SAMPLE_INTERVAL_MS) InitBme680();
+    return;
+  }
+
   if (!bmeIsReading)
   {
     if (bmeLastStartMs != 0 && now - bmeLastStartMs < BME_SAMPLE_INTERVAL_MS) return;
@@ -300,7 +349,7 @@ void ServiceBme680()
     bmeReadyAtMs = bme.beginReading();
     if (bmeReadyAtMs == 0)
     {
-      DebugMessage("BME680: cannot start a measurement");
+      OnBmeReadFailed("cannot start a measurement");
       return;
     }
     bmeIsReading = true;
@@ -312,10 +361,55 @@ void ServiceBme680()
   bmeIsReading = false;
   if (!bme.endReading())
   {
-    DebugMessage("BME680: reading failed");
+    OnBmeReadFailed("reading failed");
     return;
   }
+
+  int ctrlMeas = ReadBmeRegister(BME68X_REG_CTRL_MEAS);
+  if (ctrlMeas < 0)
+  {
+    OnBmeReadFailed("no answer");
+    return;
+  }
+  if ((ctrlMeas & BmeCtrlMeasOversamplingMask) != BmeCtrlMeasConfigured)
+  {
+    SetBmeLost("the sensor was reset (bad contact or power glitch), its readings are not measurements");
+    return;
+  }
+  if (bme.temperature < -40.0f || bme.temperature > 85.0f || bme.pressure < 30000.0f || bme.pressure > 110000.0f)
+  {
+    OnBmeReadFailed("values out of the sensor range: " + String(bme.temperature, 1) + " °C, " + String(bme.pressure / 100.0f, 1) + " hPa");
+    return;
+  }
+
+  bmeReadFailures = 0;
   ProcessBmeSample(now);
+}
+
+// A single failure can be noise on the bus, the last values stay valid until BME_MAX_READ_FAILURES in a row
+void OnBmeReadFailed(const String &reason)
+{
+  bmeReadFailures++;
+  DebugMessage("BME680: " + reason + " (" + String(bmeReadFailures) + "/" + String(BME_MAX_READ_FAILURES) + ")");
+  if (bmeReadFailures >= BME_MAX_READ_FAILURES)
+  {
+    SetBmeLost("no valid reading");
+  }
+}
+
+// The values measured so far are dropped instead of publishing frozen or made-up ones:
+// the BME680 sensors get no values until the sensor works again, so the server reports the device as broken
+void SetBmeLost(const String &reason)
+{
+  DebugMessage("BME680 lost: " + reason + ". Searching for it again every " + String(BME_SAMPLE_INTERVAL_MS / 1000) + " s");
+  bmeReady = false;
+  bmeIsReading = false;
+  bmeLastInitMs = millis();
+  smoothedTemp = NAN;
+  smoothedHum = NAN;
+  smoothedPressure = NAN;
+  gasFiltered = NAN;
+  aqi = NAN;
 }
 
 void ProcessBmeSample(unsigned long now)
@@ -327,7 +421,6 @@ void ProcessBmeSample(unsigned long now)
   smoothedTemp = Smooth(smoothedTemp, bme.temperature + TEMP_OFFSET, dtS, SMOOTHING_TAU_S);
   smoothedHum = Smooth(smoothedHum, constrain(bme.humidity + HUM_OFFSET, 0.0f, 100.0f), dtS, SMOOTHING_TAU_S);
   smoothedPressure = Smooth(smoothedPressure, (float)bme.pressure, dtS, SMOOTHING_TAU_S);
-  hum = smoothedHum;
 
   bool aqiWasReady = !isnan(aqi);
   UpdateGasCalibration(bme.gas_resistance, bme.temperature, bme.humidity, dtS, now);

@@ -70,6 +70,12 @@ public class DeviceData(Configuration configuration) : IDeviceData
             Id = configuration.WarningSensorId,
             Name = "Weather warnings",
             SourceDeviceId = configuration.DeviceId,
+        },
+        new()
+        {
+            Id = configuration.IsDaySensorId,
+            Name = "Is day",
+            SourceDeviceId = configuration.DeviceId,
         }
     ];
 

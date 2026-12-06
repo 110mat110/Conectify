@@ -68,6 +68,7 @@ namespace
     config.WiFiTimer = device.WiFiTimer;
     config.SensorTimer = device.SensorTimer;
   }
+#endif
 
   bool IsTerminated(const char *field, size_t size)
   {
@@ -82,7 +83,64 @@ namespace
            IsTerminated(config.port, sizeof(config.port)) && IsTerminated(config.Name, sizeof(config.Name)) &&
            config.ssid[0] != '\0';
   }
-#endif
+
+  // Stored data, read as a whole
+  struct Record
+  {
+    bool hasConfig = false;
+    StoredConfigV1 config{};
+    StoredId *sensors = nullptr;
+    int sensorCount = 0;
+    StoredId *actuators = nullptr;
+    int actuatorCount = 0;
+
+    ~Record()
+    {
+      delete[] sensors;
+      delete[] actuators;
+    }
+  };
+
+  // Data of library versions up to 2026-02, written with the EEPROM library (ESP8266: flash sector, ESP32: NVS blob):
+  // sensor count, actuator count, unused byte, configuration (StoredConfigV1), then 37 bytes per ID, sensors first
+  const int LegacyCountsOffset = 0;
+  const int LegacyConfigOffset = 3;
+  const int LegacyIdsOffset = LegacyConfigOffset + sizeof(StoredConfigV1);
+
+  void CopyLegacyId(StoredId &stored, const uint8_t *id)
+  {
+    memcpy(stored.id, id, IdStringLength);
+    stored.id[IdStringLength - 1] = '\0';
+    stored.hash = 0;
+  }
+
+  // Reads the legacy EEPROM data into the record. False when there is nothing valid.
+  bool ParseLegacyImage(const uint8_t *image, int size, Record &record)
+  {
+    if (size < LegacyIdsOffset)
+      return false;
+    StoredConfigV1 config;
+    memcpy(&config, image + LegacyConfigOffset, sizeof(config));
+    if (!IsValidLegacyConfig(config))
+      return false;
+
+    record.hasConfig = true;
+    record.config = config;
+
+    int sensorCount = image[LegacyCountsOffset] == 0xFF ? 0 : image[LegacyCountsOffset];
+    int actuatorCount = image[LegacyCountsOffset + 1] == 0xFF ? 0 : image[LegacyCountsOffset + 1];
+    int maxIds = (size - LegacyIdsOffset) / IdStringLength;
+    record.sensorCount = min(sensorCount, maxIds);
+    record.actuatorCount = min(actuatorCount, maxIds - record.sensorCount);
+    record.sensors = new StoredId[record.sensorCount > 0 ? record.sensorCount : 1];
+    record.actuators = new StoredId[record.actuatorCount > 0 ? record.actuatorCount : 1];
+    const uint8_t *id = image + LegacyIdsOffset;
+    for (int i = 0; i < record.sensorCount; i++, id += IdStringLength)
+      CopyLegacyId(record.sensors[i], id);
+    for (int i = 0; i < record.actuatorCount; i++, id += IdStringLength)
+      CopyLegacyId(record.actuators[i], id);
+    return true;
+  }
 
   void DebugPrintConfig(const BaseDevice &device)
   {
@@ -179,7 +237,8 @@ namespace
   const uint32_t ConfigVersion = 1;
   // NVS keys have at most 15 characters
   const char *KeyVersion = "cfgVersion";
-  const char *KeyLegacyBaseDevice = "baseDevice"; // whole BaseDevice of older versions, kept for a downgrade
+  const char *KeyLegacyBaseDevice = "baseDevice"; // whole BaseDevice of versions 2026-02 .. 2026-12, kept for a downgrade
+  const char *LegacyEepromName = "eeprom";        // NVS namespace and key of the EEPROM library, versions up to 2026-02
 
   void PutString(const char *key, const char *value)
   {
@@ -227,37 +286,6 @@ namespace
     prefs.end();
   }
 
-  bool ReadConfig(BaseDevice &device)
-  {
-    prefs.begin(Namespace, false);
-    if (!prefs.isKey(KeyVersion))
-    {
-      StoredConfigV1 legacy;
-      bool hasLegacy = prefs.getBytesLength(KeyLegacyBaseDevice) == sizeof(legacy) &&
-                       prefs.getBytes(KeyLegacyBaseDevice, &legacy, sizeof(legacy)) == sizeof(legacy);
-      prefs.end();
-      if (!hasLegacy)
-        return false;
-
-      DebugMessage("Migrating the configuration of an older version");
-      ConfigToDevice(legacy, device);
-      WriteConfig(device);
-      return true;
-    }
-
-    GetString("id", device.id, sizeof(device.id));
-    GetString("ssid", device.ssid, sizeof(device.ssid));
-    GetString("password", device.password, sizeof(device.password));
-    GetString("server", device.serverUrl, sizeof(device.serverUrl));
-    GetString("port", device.port, sizeof(device.port));
-    GetString("name", device.Name, sizeof(device.Name));
-    device.debugMessage = prefs.getBool("debug", false);
-    device.WiFiTimer = prefs.getInt("wifiTimer", 0);
-    device.SensorTimer = prefs.getInt("sensorTimer", 0);
-    prefs.end();
-    return true;
-  }
-
   int ReadStoredIds(bool sensors, StoredId *&ids)
   {
     const char *idFormat = sensors ? "sensor%d" : "actuator%d";
@@ -299,11 +327,81 @@ namespace
     prefs.end();
   }
 
+  // The EEPROM library of the ESP32 core keeps its data as one NVS blob
+  bool ReadLegacyEeprom(Record &record)
+  {
+    Preferences eeprom;
+    if (!eeprom.begin(LegacyEepromName, true))
+      return false;
+    size_t size = eeprom.getBytesLength(LegacyEepromName);
+    uint8_t *image = new uint8_t[size > 0 ? size : 1];
+    bool found = size > 0 && eeprom.getBytes(LegacyEepromName, image, size) == size &&
+                 ParseLegacyImage(image, size, record);
+    delete[] image;
+    eeprom.end();
+    return found;
+  }
+
+  // Older versions stored the configuration as one block: 2026-02 .. 2026-12 in this namespace (the IDs already
+  // under the current keys), before that with the EEPROM library. Both stay as they are, so a downgrade still finds them.
+  bool MigrateLegacy(BaseDevice &device)
+  {
+    Record legacy;
+    prefs.begin(Namespace, true);
+    legacy.hasConfig = prefs.getBytesLength(KeyLegacyBaseDevice) == sizeof(legacy.config) &&
+                       prefs.getBytes(KeyLegacyBaseDevice, &legacy.config, sizeof(legacy.config)) == sizeof(legacy.config) &&
+                       IsValidLegacyConfig(legacy.config);
+    prefs.end();
+    if (!legacy.hasConfig && !ReadLegacyEeprom(legacy))
+      return false;
+
+    ConfigToDevice(legacy.config, device);
+    DebugMessage("Migrating the configuration of an older version");
+    WriteConfig(device);
+    if (legacy.sensorCount > 0)
+      WriteStoredIds(true, legacy.sensors, legacy.sensorCount);
+    if (legacy.actuatorCount > 0)
+      WriteStoredIds(false, legacy.actuators, legacy.actuatorCount);
+    return true;
+  }
+
+  bool ReadConfig(BaseDevice &device)
+  {
+    prefs.begin(Namespace, true);
+    bool found = prefs.isKey(KeyVersion);
+    if (found)
+    {
+      GetString("id", device.id, sizeof(device.id));
+      GetString("ssid", device.ssid, sizeof(device.ssid));
+      GetString("password", device.password, sizeof(device.password));
+      GetString("server", device.serverUrl, sizeof(device.serverUrl));
+      GetString("port", device.port, sizeof(device.port));
+      GetString("name", device.Name, sizeof(device.Name));
+      device.debugMessage = prefs.getBool("debug", false);
+      device.WiFiTimer = prefs.getInt("wifiTimer", 0);
+      device.SensorTimer = prefs.getInt("sensorTimer", 0);
+    }
+    prefs.end();
+
+    // without a WiFi network the configuration can be the result of a missed migration, the old data is tried again
+    if (found && device.ssid[0] != '\0')
+      return true;
+    return MigrateLegacy(device) || found;
+  }
+
   void ClearAll()
   {
     prefs.begin(Namespace, false);
-    prefs.clear(); // clears the entire namespace, including data of older versions
+    prefs.clear(); // clears the entire namespace, including the block of older versions
     prefs.end();
+
+    // the data of the EEPROM library too, so the migration cannot bring the old configuration back
+    Preferences eeprom;
+    if (eeprom.begin(LegacyEepromName, false))
+    {
+      eeprom.clear();
+      eeprom.end();
+    }
   }
 }
 
@@ -313,11 +411,9 @@ namespace
 namespace
 {
   // EEPROM layout
-  //   0 .. 511  data of library versions up to 2026-12: sensor count, actuator count, unused byte,
-  //             configuration (StoredConfigV1) and the IDs. Only read once for the migration, kept for a downgrade.
+  //   0 .. 511  data of library versions up to 2026-12 (see LegacyIdsOffset).
+  //             Only read once for the migration, kept for a downgrade.
   //   512 ..    RecordHeader, StoredConfigV1, sensor IDs, actuator IDs
-  const int LegacyCountsOffset = 0;
-  const int LegacyConfigOffset = 3;
   const int RecordOffset = 512;
   const int StorageSize = 2048;
   const uint32_t RecordMagic = 0x59464E43; // "CNFY"
@@ -335,22 +431,6 @@ namespace
 
   const int RecordIdsOffset = RecordOffset + sizeof(RecordHeader) + sizeof(StoredConfigV1);
   const int MaxRecordIds = (StorageSize - RecordIdsOffset) / sizeof(StoredId);
-
-  struct Record
-  {
-    bool hasConfig = false;
-    StoredConfigV1 config{};
-    StoredId *sensors = nullptr;
-    int sensorCount = 0;
-    StoredId *actuators = nullptr;
-    int actuatorCount = 0;
-
-    ~Record()
-    {
-      delete[] sensors;
-      delete[] actuators;
-    }
-  };
 
   void ReadIdList(int offset, int count, StoredId *&ids)
   {
@@ -382,48 +462,6 @@ namespace
     EEPROM.commit();
   }
 
-  // Reads the data written by older versions into the record. False when there is nothing valid.
-  bool ReadLegacy(Record &record)
-  {
-    StoredConfigV1 config;
-    EEPROM.get(LegacyConfigOffset, config);
-    if (!IsValidLegacyConfig(config))
-      return false;
-
-    record.hasConfig = true;
-    record.config = config;
-
-    uint8_t sensorCount = EEPROM.read(LegacyCountsOffset);
-    uint8_t actuatorCount = EEPROM.read(LegacyCountsOffset + 1);
-    if (sensorCount == 0xFF)
-      sensorCount = 0;
-    if (actuatorCount == 0xFF)
-      actuatorCount = 0;
-
-    // older versions stored 37 bytes per ID right after the configuration, sensors first
-    int offset = LegacyConfigOffset + sizeof(StoredConfigV1);
-    int maxIds = (RecordOffset - offset) / IdStringLength;
-    record.sensorCount = min((int)sensorCount, maxIds);
-    record.actuatorCount = min((int)actuatorCount, maxIds - record.sensorCount);
-    record.sensors = new StoredId[record.sensorCount > 0 ? record.sensorCount : 1];
-    record.actuators = new StoredId[record.actuatorCount > 0 ? record.actuatorCount : 1];
-    for (int i = 0; i < record.sensorCount; i++, offset += IdStringLength)
-    {
-      for (int c = 0; c < IdStringLength; c++)
-        record.sensors[i].id[c] = EEPROM.read(offset + c);
-      record.sensors[i].id[IdStringLength - 1] = '\0';
-      record.sensors[i].hash = 0;
-    }
-    for (int i = 0; i < record.actuatorCount; i++, offset += IdStringLength)
-    {
-      for (int c = 0; c < IdStringLength; c++)
-        record.actuators[i].id[c] = EEPROM.read(offset + c);
-      record.actuators[i].id[IdStringLength - 1] = '\0';
-      record.actuators[i].hash = 0;
-    }
-    return true;
-  }
-
   // EEPROM.begin must have been called
   void ReadRecord(Record &record)
   {
@@ -431,7 +469,7 @@ namespace
     EEPROM.get(RecordOffset, header);
     if (header.magic != RecordMagic || header.version != RecordVersion)
     {
-      if (ReadLegacy(record))
+      if (ParseLegacyImage(EEPROM.getConstDataPtr(), RecordOffset, record))
       {
         DebugMessage("Migrating the configuration of an older version");
         WriteRecord(record);

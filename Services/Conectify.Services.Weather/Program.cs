@@ -7,6 +7,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddRemoteLogging();
 builder.Services.UseConectifyWebsocket<Configuration, DeviceData>();
 builder.Services.AddTransient<WeatherFetcher>();
+builder.Services.AddHostedService<DayNightNotifier>();
 
 var app = builder.Build();
 
