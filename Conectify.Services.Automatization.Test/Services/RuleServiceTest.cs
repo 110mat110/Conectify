@@ -51,7 +51,7 @@ public class RuleServiceTests
         services.AddScoped(services => new AutomatizationDb(contextOptions));
         serviceProvider = services.BuildServiceProvider();
 
-        automatizationCache = new AutomatizationCache(serviceProvider, mapper,false);
+        automatizationCache = new AutomatizationCache(serviceProvider, mapper);
 
     }
 
@@ -361,7 +361,7 @@ public class RuleServiceTests
         localServices.AddTransient<IConnectorService>(services => connectorService);
         localServices.AddScoped(services => new AutomatizationDb(contextOptions));
         var localServiceProvider = localServices.BuildServiceProvider();
-        var automatizationCacheLocal = new AutomatizationCache(localServiceProvider, mapper, false);
+        var automatizationCacheLocal = new AutomatizationCache(localServiceProvider, mapper);
 
         await localDbContext.Rules.AddAsync(new Models.Database.Rule()
         {
@@ -458,7 +458,7 @@ public class RuleServiceTests
         localServices.AddTransient<IConnectorService>(services => connectorService);
         localServices.AddScoped(services => new AutomatizationDb(contextOptions));
         var localServiceProvider = localServices.BuildServiceProvider();
-        var automatizationCacheLocal = new AutomatizationCache(localServiceProvider, mapper, false);
+        var automatizationCacheLocal = new AutomatizationCache(localServiceProvider, mapper);
 
         var ruleService = new RuleService(automatizationCacheLocal, mapper, localDbContext, connectorService, config, localServiceProvider, A.Fake<ILogger<RuleService>>());
 

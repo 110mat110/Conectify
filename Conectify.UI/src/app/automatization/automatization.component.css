@@ -241,6 +241,31 @@ select.field option {
   line-height: 18px;
 }
 
+.load-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+}
+
+.load-error mat-icon {
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+  line-height: 18px;
+  flex: 0 0 auto;
+}
+
+.link-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .link-button {
   margin-left: auto;
   padding: 3px 10px;

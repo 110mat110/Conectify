@@ -4,6 +4,7 @@ using Conectify.Services.Automatization.Database;
 using Conectify.Services.Automatization.Models.Database;
 using Conectify.Services.Automatization.Models.DTO;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Conectify.Services.Automatization.Services;
 
@@ -21,6 +22,12 @@ public interface IAutomatizationCache
     Task<IEnumerable<RuleDTO>> GetRulesForSourceAsync(Guid sourceId, CancellationToken ct = default);
     Task Reload(Guid id, CancellationToken ct = default);
 
+    /// <summary>
+    /// Loads every rule and connection. Called once at startup, before the service starts processing
+    /// events, afterwards the cache reloads itself every 10 minutes.
+    /// </summary>
+    Task LoadAsync();
+
     Task<IEnumerable<RuleDTO>> GetAllRulesAsync();
     Task<OutputPointDTO?> GetOutputPointById(Guid sourceId);
     Task<InputPointDTO?> GetInputPointById(Guid destinationId);
@@ -36,6 +43,7 @@ public class AutomatizationCache : IAutomatizationCache
 {
     private readonly IServiceProvider services;
     private readonly IMapper mapper;
+    private readonly ILogger<AutomatizationCache>? logger;
     private IDictionary<Guid, RuleDTO> cache = new Dictionary<Guid, RuleDTO>();
     private List<Tuple<Guid, Guid>> connections = [];
     private DateTime lastReload;
@@ -45,15 +53,16 @@ public class AutomatizationCache : IAutomatizationCache
 
     public event Action? RulesChanged;
 
-    public AutomatizationCache(IServiceProvider services, IMapper mapper, bool reload = true)
+    /// <summary>
+    /// Loads nothing, see <see cref="LoadAsync"/>. Loading here deadlocked the start of the service: the
+    /// container holds its lock for the cache while the constructor runs, and a function port asks the
+    /// container for the cache while it initializes - from another thread, after the first await.
+    /// </summary>
+    public AutomatizationCache(IServiceProvider services, IMapper mapper, ILogger<AutomatizationCache>? logger = null)
     {
-        reloading = false;
         this.services = services;
         this.mapper = mapper;
-        if (reload)
-        {
-            _ = Reload().Result;
-        }
+        this.logger = logger;
     }
 
     public async Task<RuleDTO?> GetRuleByIdAsync(Guid id, CancellationToken ct = default)
@@ -148,17 +157,26 @@ public class AutomatizationCache : IAutomatizationCache
         RulesChanged?.Invoke();
     }
 
-    private async Task<bool> Reload()
-    {
-        if (reloading) return false;
-        reloading = true;
-        Debug.WriteLine("Reloading");
-        await ReloadRules();
-        await ReloadConnections();
+    public Task LoadAsync() => Reload();
 
-        reloading = false;
-        Debug.WriteLine("Done reloading");
-        return true;
+    private async Task Reload()
+    {
+        // Rules being initialized read the cache, that must not start another reload.
+        if (reloading) return;
+        reloading = true;
+
+        try
+        {
+            Debug.WriteLine("Reloading");
+            await ReloadRules();
+            await ReloadConnections();
+            Debug.WriteLine("Done reloading");
+        }
+        finally
+        {
+            // A failed reload left this set for good, the cache then never loaded again.
+            reloading = false;
+        }
     }
 
     public async Task<IEnumerable<RuleDTO>> GetAllRulesAsync()
@@ -206,15 +224,16 @@ public class AutomatizationCache : IAutomatizationCache
 
     public async Task ReloadConnections()
     {
-        connections.Clear();
         using var scope = services.CreateScope();
         var automatizationDb = scope.ServiceProvider.GetRequiredService<AutomatizationDb>();
+        // Swapped only once loaded: emptied first, every event handled during the query found no connection
+        // and went nowhere.
         connections = await automatizationDb.Set<RuleConnector>().AsNoTracking().Select(x => new Tuple<Guid, Guid>(x.SourceRuleId, x.TargetRuleId)).ToListAsync();
     }
 
     private async Task ReloadRules()
     {
-        var scope = services.CreateScope();
+        using var scope = services.CreateScope();
         var automatizationDb = scope.ServiceProvider.GetRequiredService<AutomatizationDb>();
         var dbrules = await automatizationDb.Set<Rule>().AsNoTracking().Include(x => x.OutputConnectors).Include(x => x.InputConnectors).ToListAsync();
 
@@ -222,10 +241,21 @@ public class AutomatizationCache : IAutomatizationCache
 
         foreach (var d in tempcache.Values)
         {
-            var exist = cache.TryGetValue(d.Id, out var oldDto);
-            await d.InitializeAsync(services, oldDto);
+            cache.TryGetValue(d.Id, out var oldDto);
+
+            try
+            {
+                await d.InitializeAsync(services, oldDto);
+            }
+            catch (Exception ex)
+            {
+                // One broken rule stopped the whole load, so no rule ran at all. It stays in the cache to be
+                // seen on the board, a rule whose behaviour is unknown never runs.
+                logger?.LogError(ex, "Rule {RuleId} of type {RuleType} could not be initialized", d.Id, d.RuleTypeId);
+            }
         }
-        cache.Clear();
+
+        // Swapped, not cleared: whoever still reads the old dictionary may finish with it.
         cache = tempcache;
         lastReload = DateTime.UtcNow;
         RulesChanged?.Invoke();

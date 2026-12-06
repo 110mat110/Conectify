@@ -52,7 +52,7 @@ public class RuleControllerTests
         services.AddScoped(services => new AutomatizationDb(contextOptions));
         serviceProvider = services.BuildServiceProvider();
 
-        automatizationCache = new AutomatizationCache(serviceProvider, mapper, false);
+        automatizationCache = new AutomatizationCache(serviceProvider, mapper);
         ruleService = new RuleService(automatizationCache, mapper, dbContext, connectorService, new FakeConfig(), serviceProvider, A.Fake<ILogger<RuleService>>());
         controller = new RuleController(ruleService);
     }
@@ -174,7 +174,7 @@ public class RuleControllerTests
         localServices.AddTransient<IConnectorService>(services => connectorService);
         localServices.AddScoped(services => new AutomatizationDb(contextOptions));
         var localServiceProvider = localServices.BuildServiceProvider();
-        var automatizationCacheLocal = new AutomatizationCache(localServiceProvider, mapper, false);
+        var automatizationCacheLocal = new AutomatizationCache(localServiceProvider, mapper);
 
         var localRuleService = new RuleService(automatizationCacheLocal, mapper, localDbContext, connectorService, fakeConfig, localServiceProvider, A.Fake<ILogger<RuleService>>());
         var localController = new RuleController(localRuleService);

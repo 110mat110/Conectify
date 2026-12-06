@@ -33,6 +33,16 @@ app.UseCors(options => options.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader(
 await app.Services.ConnectToConectifyServer();
 try
 {
+    // Before any event is processed. When this fails the cache tries again on its first use.
+    await app.Services.GetRequiredService<IAutomatizationCache>().LoadAsync();
+}
+catch (Exception ex)
+{
+    app.Logger.LogError(ex, "Automatization rules could not be loaded at startup");
+}
+
+try
+{
     var automatizationService = app.Services.GetRequiredService<IAutomatizationService>();
     automatizationService.StartServiceAsync();
 }

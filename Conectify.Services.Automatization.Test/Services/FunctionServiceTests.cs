@@ -46,7 +46,7 @@ public class FunctionServiceTests
         services.AddScoped(_ => new AutomatizationDb(contextOptions));
         // Port rules read the value that feeds them while they initialize, which goes through the
         // cache the same way as in the running service.
-        services.AddSingleton<IAutomatizationCache>(sp => new AutomatizationCache(sp, mapper, false));
+        services.AddSingleton<IAutomatizationCache>(sp => new AutomatizationCache(sp, mapper));
         var serviceProvider = services.BuildServiceProvider();
 
         var cache = serviceProvider.GetRequiredService<IAutomatizationCache>();

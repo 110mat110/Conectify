@@ -220,7 +220,7 @@ public class FunctionEndToEndTests(ITestOutputHelper output)
             services.AddScoped(_ => websocket);
             services.AddScoped(_ => new AutomatizationConfiguration(A.Fake<IConfiguration>()) { SensorId = Guid.NewGuid() });
             services.AddSingleton(meterFactory);
-            services.AddSingleton<IAutomatizationCache>(sp => new AutomatizationCache(sp, mapper, false));
+            services.AddSingleton<IAutomatizationCache>(sp => new AutomatizationCache(sp, mapper));
             Services = services.BuildServiceProvider();
 
             cache = Services.GetRequiredService<IAutomatizationCache>();

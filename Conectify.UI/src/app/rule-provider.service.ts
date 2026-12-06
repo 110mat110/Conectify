@@ -62,6 +62,10 @@ export class RuleProviderService {
 
   private loaded = false;
   private loading?: Subscription;
+  /** True while the board is being read from the server. */
+  isLoading = false;
+  /** Why the last load failed. Shown instead of an empty board, which looked as if there were no rules at all. */
+  loadError?: string;
   /** Raised by every change made on the board, a reload that started before one is out of date. */
   private revision = 0;
 
@@ -76,10 +80,16 @@ export class RuleProviderService {
     this.Reload();
   }
 
+  /** False until the board was read from the server once, until then an empty board means nothing. */
+  get isLoaded(): boolean {
+    return this.loaded;
+  }
+
   /** Loads the whole board from the server. Only needed when the server changed more than it reported back. */
   Reload() {
     const startedAt = this.revision;
     this.loading?.unsubscribe();
+    this.isLoading = true;
     this.loading = forkJoin({
       rules: this.be.getAllRules(),
       functions: this.be.getAllFunctions(),
@@ -104,11 +114,29 @@ export class RuleProviderService {
         this.Connections = result.connections;
         this.SetOutputValues(result.values);
         this.loaded = true;
+        this.isLoading = false;
+        this.loadError = undefined;
 
         this.RefreshLevel();
       },
-      error: err => console.error(JSON.stringify(err)),
+      error: err => {
+        console.error(JSON.stringify(err));
+        this.isLoading = false;
+        this.loadError = this.DescribeLoadError(err);
+      },
     });
+  }
+
+  private DescribeLoadError(err: any): string {
+    const url = err?.url ? ` (${err.url})` : '';
+
+    // Nothing answered at all - the service is not running or cannot be reached.
+    if (err?.status === 0) {
+      return `The automatization service does not answer${url}. Check that it is running.`;
+    }
+
+    const reason = [err?.status, err?.statusText].filter(part => part).join(' ') || err?.message || 'unknown error';
+    return `The automatization board could not be loaded: ${reason}${url}`;
   }
 
   /** Opens a function, or the top level board when nothing is given. */

@@ -89,6 +89,16 @@
     </div>
   }
 
+  @if (ruleService.loadError) {
+    <div class="load-error" role="alert">
+      <mat-icon>error_outline</mat-icon>
+      <span>{{ruleService.loadError}}</span>
+      <button class="link-button" [disabled]="ruleService.isLoading" (click)="ruleService.Reload()">
+        {{ ruleService.isLoading ? 'Loading…' : 'Try again' }}
+      </button>
+    </div>
+  }
+
   @if (source) {
     <div class="connect-hint">
       <mat-icon>timeline</mat-icon>
@@ -107,7 +117,12 @@
   (pointermove)="onCanvasPointerMove($event)"
   (pointerup)="onCanvasPointerUp()"
   (pointercancel)="onCanvasPointerUp()">
-  @if (!ruleService.visibleRules.length && !ruleService.visibleFunctions.length) {
+  <!-- Until the board was read once, empty only means not loaded - never ask for the first rule then -->
+  @if (!ruleService.isLoaded) {
+    @if (!ruleService.loadError) {
+      <p class="canvas-empty">Loading the board…</p>
+    }
+  } @else if (!ruleService.visibleRules.length && !ruleService.visibleFunctions.length) {
     <p class="canvas-empty">
       {{ ruleService.currentFunctionId ? 'This function is empty - add rules and ports, or move rules in from the board' : 'Pick a rule above and add it to start building an automation' }}
     </p>
