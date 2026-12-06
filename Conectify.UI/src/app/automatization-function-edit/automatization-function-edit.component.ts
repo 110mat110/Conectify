@@ -32,9 +32,9 @@ export class AutomatizationFunctionEditComponent {
       y: this.data.function.y,
     };
 
-    // Closing only after the save landed keeps the board from reloading the old name.
+    // Closing with what was saved lets the board show it without loading anything; a failed save changes nothing.
     this.be.saveFunction(this.data.function.id, model).subscribe({
-      next: () => this.dialogRef.close(),
+      next: () => this.dialogRef.close(model),
       error: () => this.dialogRef.close(),
     });
   }

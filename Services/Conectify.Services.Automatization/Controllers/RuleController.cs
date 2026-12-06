@@ -70,4 +70,20 @@ public class RuleController(RuleService ruleService) : ControllerBase
     {
         return Ok(await ruleService.GetRule(ruleId));
     }
+
+    /// <summary>Sends a value into the rule to try the automatization out, everything behind it reacts for real.</summary>
+    [HttpPost("{ruleId}/test")]
+    public async Task<IActionResult> SendTestValue(Guid ruleId, TestValueApiModel test)
+    {
+        var result = await ruleService.SendTestValue(ruleId, test);
+
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    /// <summary>Last value of every output, the one the inputs connected to it read.</summary>
+    [HttpGet("values")]
+    public async Task<IEnumerable<OutputValueApiModel>> GetOutputValues()
+    {
+        return await ruleService.GetOutputValues();
+    }
 }

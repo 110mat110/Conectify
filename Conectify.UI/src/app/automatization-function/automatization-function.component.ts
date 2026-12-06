@@ -1,7 +1,7 @@
 import { AfterViewInit, Component, EventEmitter, Input, Output, QueryList, ViewChildren, ChangeDetectionStrategy } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { FunctionModel } from 'src/models/Automatization/FunctionModel';
+import { EditFunction, FunctionModel } from 'src/models/Automatization/FunctionModel';
 import { AutomatizationComponent } from '../automatization/automatization.component';
 import { AutomatizationFunctionEditComponent } from '../automatization-function-edit/automatization-function-edit.component';
 import { RuleProviderService } from '../rule-provider.service';
@@ -87,7 +87,11 @@ export class AutomatizationFunctionComponent implements AfterViewInit {
       data: { function: this.Function }
     });
 
-    dialog.afterClosed().subscribe(() => this.ruleService.LoadAllRules());
+    dialog.afterClosed().subscribe((saved?: EditFunction) => {
+      if (saved && this.Function) {
+        this.ruleService.functionSaved(this.Function.id, saved);
+      }
+    });
   }
 
   Remove() {

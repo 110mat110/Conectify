@@ -139,6 +139,35 @@ public class SetDelayBehaviourTests
         Assert.Contains("Delay", rule.Description);
     }
 
+    [Fact]
+    public async Task InitializationValue_AfterEdit_ShouldUseTheNewDelay()
+    {
+        IRuleBehavior behaviour = new SetDelayBehaviour(new ServiceCollection().BuildServiceProvider());
+        var cached = new RuleDTO { ParametersJson = "{}" };
+        var edited = new RuleDTO { ParametersJson = JsonConvert.SerializeObject(new { Delay = TimeSpan.FromMinutes(5) }) };
+
+        await behaviour.InitializationValue(edited, cached);
+
+        var options = JsonConvert.DeserializeAnonymousType(edited.ParametersJson, new { Delay = TimeSpan.Zero, NextTrigger = (DateTime?)null });
+        Assert.Equal(TimeSpan.FromMinutes(5), options!.Delay);
+        Assert.Null(options.NextTrigger);
+    }
+
+    [Fact]
+    public async Task InitializationValue_WhileArmed_ShouldKeepTheArmedInstant()
+    {
+        IRuleBehavior behaviour = new SetDelayBehaviour(new ServiceCollection().BuildServiceProvider());
+        var armedAt = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+        var cached = new RuleDTO { ParametersJson = JsonConvert.SerializeObject(new { Delay = TimeSpan.FromSeconds(10), NextTrigger = armedAt }) };
+        var edited = new RuleDTO { ParametersJson = JsonConvert.SerializeObject(new { Delay = TimeSpan.FromMinutes(5) }) };
+
+        await behaviour.InitializationValue(edited, cached);
+
+        var options = JsonConvert.DeserializeAnonymousType(edited.ParametersJson, new { Delay = TimeSpan.Zero, NextTrigger = (DateTime?)null });
+        Assert.Equal(TimeSpan.FromMinutes(5), options!.Delay);
+        Assert.Equal(armedAt, options.NextTrigger);
+    }
+
     private static IServiceProvider CreateProviderWithCache()
     {
         return new ServiceCollection()

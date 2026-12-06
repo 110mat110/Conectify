@@ -126,6 +126,58 @@ public class FunctionEndToEndTests(ITestOutputHelper output)
     }
 
     /// <summary>Everything the automatization service needs, wired the same way as in Program.cs.</summary>
+    [Fact]
+    public async Task TestValueRunThroughASourceSwitchesTheDeviceBehindIt()
+    {
+        var world = new World();
+        var actuatorId = Guid.NewGuid();
+        A.CallTo(() => world.Connector.LoadActuator(actuatorId, A<CancellationToken>._))
+            .Returns(Task.FromResult<ApiActuator?>(new ApiActuator { Id = actuatorId, Name = "Heater" }));
+
+        var sensor = await world.Rules.AddNewRule(new InputRuleBehaviour(world.Services).GetId(), null, default);
+        var heater = await world.Rules.AddNewRule(new OutputRuleBehaviour(world.Services).GetId(), null, default);
+        await world.Rules.EditRule(heater.Id, new EditRuleApiModel { Parameters = JsonConvert.SerializeObject(new { DestinationId = actuatorId }) });
+        await world.Connect(sensor, 0, heater, InputTypeEnum.Trigger);
+
+        var result = await world.Rules.SendTestValue(sensor.Id, new TestValueApiModel { Mode = TestValueMode.Run, NumericValue = 1 });
+
+        Assert.NotNull(result);
+        Assert.Null(result!.Error);
+        Assert.Equal(1, Assert.Single(world.SentCommands()).NumericValue);
+        // The value reached the output of the source, the UI marks the way it went.
+        var sensorOutput = Assert.Single(sensor.Outputs).Id;
+        Assert.Contains(sensorOutput, result.Reached);
+        Assert.Equal(1, result.Values.Single(x => x.OutputId == sensorOutput).NumericValue);
+    }
+
+    [Fact]
+    public async Task TestValueSentFromOutputsReplacesWhatTheRuleWouldSend()
+    {
+        var world = new World();
+        var actuatorId = Guid.NewGuid();
+        A.CallTo(() => world.Connector.LoadActuator(actuatorId, A<CancellationToken>._))
+            .Returns(Task.FromResult<ApiActuator?>(new ApiActuator { Id = actuatorId, Name = "Heater" }));
+
+        var setValue = await world.AddSetValue(null, 5, "five");
+        var heater = await world.Rules.AddNewRule(new OutputRuleBehaviour(world.Services).GetId(), null, default);
+        await world.Rules.EditRule(heater.Id, new EditRuleApiModel { Parameters = JsonConvert.SerializeObject(new { DestinationId = actuatorId }) });
+        await world.Connect(setValue, 0, heater, InputTypeEnum.Trigger);
+
+        // Running the block sends its own value, sending from its outputs the one typed in the UI.
+        await world.Rules.SendTestValue(setValue.Id, new TestValueApiModel { Mode = TestValueMode.Run, NumericValue = 42 });
+        await world.Rules.SendTestValue(setValue.Id, new TestValueApiModel { Mode = TestValueMode.Output, NumericValue = 42 });
+
+        Assert.Equal([5f, 42f], world.SentCommands().Select(x => x.NumericValue));
+    }
+
+    [Fact]
+    public async Task TestValueForAnUnknownRuleIsRefused()
+    {
+        var world = new World();
+
+        Assert.Null(await world.Rules.SendTestValue(Guid.NewGuid(), new TestValueApiModel { NumericValue = 1 }));
+    }
+
     private class World
     {
         private readonly List<WebsocketEvent> sentCommands = [];

@@ -116,6 +116,30 @@ public class RuleServiceTests
     }
 
     [Fact]
+    public async Task AddInputAndOutput_ShouldBeKnownToTheRunningRuleAtOnce()
+    {
+        var ruleId = Guid.NewGuid();
+        await dbContext.Rules.AddAsync(new Models.Database.Rule()
+        {
+            Id = ruleId,
+            RuleType = new AndRuleBehaviour(default!).GetId(),
+        });
+        await dbContext.SaveChangesAsync();
+
+        // Loads the cache now, so that the lookups below do not hide a missing pin behind a full reload.
+        await automatizationCache.GetAllRulesAsync();
+
+        var ruleService = new RuleService(automatizationCache, mapper, dbContext, connectorService, new FakeConfig(), serviceProvider, A.Fake<ILogger<RuleService>>());
+
+        var inputId = await ruleService.AddInput(new Models.ApiModels.AddInputApiModel() { Index = 0, InputType = Models.Database.InputTypeEnum.Trigger, RuleId = ruleId });
+        var outputId = await ruleService.AddOutput(new Models.ApiModels.AddOutputApiModel() { Index = 0, RuleId = ruleId });
+
+        // Connecting a pin looks it up in the cache, a pin missing there could not be connected.
+        Assert.NotNull(await automatizationCache.GetInputPointById(inputId));
+        Assert.NotNull(await automatizationCache.GetOutputPointById(outputId));
+    }
+
+    [Fact]
     public async Task AddInput_CannotAdd()
     {
         var ruleId = Guid.NewGuid();
@@ -196,16 +220,12 @@ public class RuleServiceTests
 
         var ruleService = new RuleService(automatizationCache, mapper, dbContext, connectorService, new FakeConfig(), serviceProvider, A.Fake<ILogger<RuleService>>());
 
-        try
-        {
-            await ruleService.AddOutput(new Models.ApiModels.AddOutputApiModel() { Index = 0, RuleId = ruleId });
-            await ruleService.AddOutput(new Models.ApiModels.AddOutputApiModel() { Index = 1, RuleId = ruleId });
-            await ruleService.AddOutput(new Models.ApiModels.AddOutputApiModel() { Index = 2, RuleId = ruleId });
-        }
-        catch (Exception ex)
-        {
-            Assert.Equal("Cannot add new input", ex.Message);
-        }
+        // RUN AT has room for a single output. The limit used to be checked against a cached rule that
+        // never learnt about added outputs, so any number of them could be added.
+        await ruleService.AddOutput(new Models.ApiModels.AddOutputApiModel() { Index = 0, RuleId = ruleId });
+
+        var ex = await Assert.ThrowsAsync<Exception>(() => ruleService.AddOutput(new Models.ApiModels.AddOutputApiModel() { Index = 1, RuleId = ruleId }));
+        Assert.Equal("Cannot add new output", ex.Message);
     }
 
     [Fact]

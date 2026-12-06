@@ -126,10 +126,9 @@ export class AutomatizationEditComponent {
 
   public Save() {
     if (this.rule) {
-      let apiModel: EditRule = { id: this.rule.id, x: this.rule.dragPosition.x, y: this.rule.dragPosition.y, behaviourId: this.rule.behaviorId, parameters: this.rule.getParametersJSon() };
-      this.be.saveRule(apiModel);
+      // Closes at once, the box shows what the server made of the settings as soon as it answers.
+      this.ruleService.saveRuleSettings(this.rule);
       this.dialogRef.close();
-
     }
   }
 

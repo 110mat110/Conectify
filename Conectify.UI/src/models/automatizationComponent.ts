@@ -20,6 +20,10 @@ export class AutomatizationBase{
         return "{}";
     };
 
+    /** Takes over the parameters as the server stored them, rules without parameters ignore them. */
+    public setParametersJson(json: string): void {
+    };
+
     constructor(id: string, behaviourId: string, name: string, description: string){
         this.id = id;
         this.behaviorId = behaviourId;
@@ -46,9 +50,7 @@ export class AutomatizationBaseGeneric<T> extends AutomatizationBase{
         return JSON.stringify(this.behaviour);
     };
 
-    constructor(id: string, behaviourId: string, json: string, defaultT: T, name:string, description: string){
-    super(id, behaviourId, name, description)
-        this.behaviour = defaultT;
+    public override setParametersJson(json: string): void {
         try {
             let behaviour: T = JSON.parse(json) as T;
             if (behaviour) {
@@ -58,5 +60,11 @@ export class AutomatizationBaseGeneric<T> extends AutomatizationBase{
         catch (e) {
             console.error(e);
         }
+    }
+
+    constructor(id: string, behaviourId: string, json: string, defaultT: T, name:string, description: string){
+    super(id, behaviourId, name, description)
+        this.behaviour = defaultT;
+        this.setParametersJson(json);
     }
 }

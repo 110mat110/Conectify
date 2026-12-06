@@ -43,8 +43,15 @@ public class InputRuleBehaviour(IServiceProvider serviceProvider) : IRuleBehavio
 
         Options = JsonConvert.DeserializeObject<InputRuleOptions>(rule.ParametersJson);
 
+        // A rule that was just added has no sensor yet. Asking the server anyway made it look through every
+        // event it ever stored for one that cannot exist, which held up adding the rule.
+        if (Options is null || Options.SourceSensorId == Guid.Empty)
+        {
+            return;
+        }
+
         var connector = serviceProvider.GetRequiredService<IConnectorService>();
-        var lastValue = await connector.LoadLastValue(Options!.SourceSensorId);
+        var lastValue = await connector.LoadLastValue(Options.SourceSensorId);
 
         if (lastValue is not null)
         {

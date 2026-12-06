@@ -223,6 +223,14 @@ export class AdressesService {
     return this.automatizationURL + "rule/" + ruleId;
   }
 
+  testRule(ruleId: string){
+    return this.automatizationURL + "rule/" + ruleId + "/test";
+  }
+
+  outputValues(){
+    return this.automatizationURL + "rule/values";
+  }
+
   static replaceServerHost(url: string): string {
   try {
     const currentHost = window.location.hostname;

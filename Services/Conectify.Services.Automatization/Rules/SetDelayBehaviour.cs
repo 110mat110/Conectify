@@ -98,12 +98,24 @@ public class SetDelayBehaviour(IServiceProvider serviceProvider) : IRuleBehavior
 
     public Guid GetId() => Guid.Parse("768fe726-caff-4120-a7f1-3d4c3c6817ac");
 
+    /// <summary>
+    /// Only the armed instant is carried over from the rule that was cached before, it is state of a
+    /// delay that is running. The delay itself comes from the stored settings: taking over the old
+    /// parameters whole threw away every change made in the UI until the service was restarted, a new
+    /// delay rule kept running with no delay at all.
+    /// </summary>
     public Task InitializationValue(RuleDTO rule, RuleDTO? oldDTO)
     {
-        if (oldDTO is not null)
+        var armed = oldDTO is null ? null : ReadOptions(oldDTO.ParametersJson)?.NextTrigger;
+
+        if (armed is null)
         {
-            rule.ParametersJson = oldDTO.ParametersJson;
+            return Task.CompletedTask;
         }
+
+        var options = ReadOptions(rule.ParametersJson) ?? new SetDelayOptions();
+        options.NextTrigger = armed;
+        rule.ParametersJson = JsonConvert.SerializeObject(options);
 
         return Task.CompletedTask;
     }

@@ -1,24 +1,20 @@
-import { AfterViewInit, Component, ElementRef, HostBinding, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ElementRef, HostBinding, NgZone, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { MessagesService } from '../messages.service';
 import { AutomatizationBase } from 'src/models/automatizationComponent';
-import { CdkDragEnd, CdkDragMove } from '@angular/cdk/drag-drop';
+import { CdkDragEnd, CdkDragMove, CdkDragStart } from '@angular/cdk/drag-drop';
 import { BefetchAutomatizationService } from '../befetch-automatization.service';
 import { RuleProviderService } from '../rule-provider.service';
 import { BehaviourMenuItem } from 'src/models/Automatization/BehaviourMenuItem';
-import { EditRule } from 'src/models/Automatization/EditRule';
-import { RuleConnection } from 'src/models/Automatization/RuleConnection';
 import { FunctionModel, FunctionPortDirection } from 'src/models/Automatization/FunctionModel';
 import { MatButton } from '@angular/material/button';
 import LeaderLine from 'leader-line-new';
 
-
-
-interface Rule {
-  value: string;
-  viewValue: string;
+/** A line on the board, with the pins it was drawn between - a pin rendered anew needs a new line. */
+interface DrawnLine {
+  line: LeaderLine;
+  source: HTMLElement;
+  destination: HTMLElement;
 }
-
-export class ButtonReferences { elementRef: MatButton; id: string; constructor(elementRef: MatButton, id: string) { this.elementRef = elementRef, this.id = id } };
 
 @Component({
     selector: 'app-automatization',
@@ -28,7 +24,7 @@ export class ButtonReferences { elementRef: MatButton; id: string; constructor(e
     standalone: false
 })
 
-export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit {
+export class AutomatizationComponent implements OnInit, OnDestroy {
 
   /** Stored position of a box is its middle, drawn position its top left corner. */
   private static readonly boxCentre = { x: 110, y: 75 };
@@ -39,6 +35,11 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
   private static readonly scrollEdge = 60;
   /** Side padding of the page, keep in sync with :host in the css. */
   private static readonly pagePadding = 16;
+  /** Time spent drawing lines in one frame, the rest follows in the next ones so the page stays responsive. */
+  private static readonly lineBudgetMs = 12;
+  /** How long to wait for the pins of a line to be rendered before giving up on it. */
+  private static readonly pinRetries = 15;
+  private static readonly pinRetryMs = 200;
 
   selectedRuleId: string = "";
   newFunctionName: string = "";
@@ -53,47 +54,34 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
   private autoScrollFrame?: number;
   private panFrom?: { x: number, y: number };
   private readonly onResize = () => this.ReDrawConnections();
-  constructor(public messenger: MessagesService, public ruleService: RuleProviderService, public be: BefetchAutomatizationService) { }
-  ngAfterViewInit(): void {
-    setTimeout(() => {
-      this.ReDrawConnections();
-    }, 500);
-    }
-  lineToFill: number = 0;
-  lineHeight: number = 150;
-  connections: RuleConnection[] = [];
+  constructor(public messenger: MessagesService, public ruleService: RuleProviderService, public be: BefetchAutomatizationService, private zone: NgZone) { }
   source?: string;
   destination?: string;
-  references: ButtonReferences[] = [];
-  /** Everything the service knows, used to label a block with the name of its behaviour. */
-  allBehaviours: BehaviourMenuItem[] = [];
+
+  /** Rendered pins by the id of their point, the ends of the lines. */
+  private pins = new Map<string, HTMLElement>();
+  /** Lines on the board by `source>destination`, only what changed is drawn again. */
+  private lines = new Map<string, DrawnLine>();
+  /** Lines of the box being dragged, the only ones that move with it. */
+  private draggedLines: LeaderLine[] = [];
+  /** Connections of a rule that lead to a box on another level, by rule id. */
+  private externalCounts = new Map<string, number>();
+  private syncFrame?: number;
+  private syncRetry?: ReturnType<typeof setTimeout>;
+  private syncAttempts = 0;
+  private repositionPending = false;
+
   /** What the "new rule" menu offers. */
-  supportedRules: BehaviourMenuItem[] = [];
-  lines: LeaderLine[] = [];
-  /** Points drawn on the level that is open, everything else cannot be reached by a line. */
-  visiblePoints: Set<string> = new Set<string>();
-  @ViewChild('rules') rulesCanvas?: ElementRef<SVGElement>;
+  get supportedRules(): BehaviourMenuItem[] {
+    return this.ruleService.SupportedBehaviours;
+  }
 
   ngOnInit(): void {
-    this.be.GetAllBehaviours().subscribe(x => {
-      this.allBehaviours = x;
-      // Ports of a function are added from the function itself, not from the plain rule menu.
-      this.supportedRules = x.filter(behaviour => !behaviour.isInternal);
-    }, (err) => {
-      console.error(JSON.stringify(err));
-    }
-    );
+    this.ruleService.boardChanged = () => this.OnBoardChanged();
+    this.ruleService.ensureLoaded();
 
-    this.be.GetAllConnections().subscribe(x => {
-      this.connections = x;
-      this.DrawConnections();
-    })
-
-    // Opening or leaving a function replaces every box on the board, so the old anchors go with them.
-    this.ruleService.levelChanged = () => this.OnLevelChanged();
-    this.OnLevelChanged();
-
-    window.addEventListener('resize', this.onResize);
+    // Nothing on the page depends on the size of the window, only the lines have to follow it.
+    this.zone.runOutsideAngular(() => window.addEventListener('resize', this.onResize));
   }
 
   createRule() {
@@ -145,12 +133,17 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
   }
 
   private furthestBox(coordinate: (pos: { x: number, y: number }) => number): number {
-    const boxes = [
-      ...this.ruleService.visibleRules.map(rule => rule.drawingPos ?? { x: 0, y: 0 }),
-      ...this.ruleService.visibleFunctions.map(fn => this.functionDrawingPos(fn)),
-    ];
+    let max = 0;
 
-    return boxes.reduce((max, pos) => Math.max(max, coordinate(pos)), 0);
+    for (const rule of this.ruleService.visibleRules) {
+      max = Math.max(max, coordinate(rule.drawingPos ?? { x: 0, y: 0 }));
+    }
+
+    for (const fn of this.ruleService.visibleFunctions) {
+      max = Math.max(max, coordinate(this.functionDrawingPos(fn)));
+    }
+
+    return max;
   }
 
   /** Functions are placed the same way as rules, the stored position is the middle of the box. */
@@ -177,6 +170,15 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
     };
   }
 
+  /** Only the lines of the dragged box move, finding them once keeps every step of the drag cheap. */
+  onDragStarted(event: CdkDragStart) {
+    const box = event.source.element.nativeElement;
+
+    this.draggedLines = [...this.lines.values()]
+      .filter(drawn => box.contains(drawn.source) || box.contains(drawn.destination))
+      .map(drawn => drawn.line);
+  }
+
   onDragMoved(event: CdkDragMove) {
     this.lastPointer = event.pointerPosition;
     this.growCanvasToPointer();
@@ -191,7 +193,7 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
       this.autoScrollFrame = requestAnimationFrame(() => this.autoScrollStep());
     }
 
-    this.ReDrawConnections();
+    this.PositionDraggedLines();
   }
 
   private growCanvasToPointer() {
@@ -211,7 +213,7 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
 
     window.scrollBy(this.autoScrollSpeed.x, this.autoScrollSpeed.y);
     this.growCanvasToPointer();
-    this.ReDrawConnections();
+    this.PositionDraggedLines();
     this.autoScrollFrame = requestAnimationFrame(() => this.autoScrollStep());
   }
 
@@ -250,8 +252,9 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
   }
 
   handleButtonGenerated(event: { elementRef: MatButton; id: string }): void {
-    this.references = this.references.filter(reference => reference.id != event.id);
-    this.references.push(new ButtonReferences(event.elementRef, event.id));
+    this.pins.set(event.id, event.elementRef._elementRef.nativeElement);
+    // A pin rendered later than its box, or anew, may be the missing end of a line.
+    this.ScheduleSync();
   }
 
   dragEnd(event: CdkDragEnd, rule: AutomatizationBase) {
@@ -261,13 +264,8 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
     rule.drawingPos = position;
     rule.dragPosition = { x: position.x + AutomatizationComponent.boxCentre.x, y: position.y + AutomatizationComponent.boxCentre.y };
     event.source.reset();
-    this.MoveComponent();
-    let apiModel: EditRule = { id: rule.id, x: rule.dragPosition.x, y: rule.dragPosition.y, behaviourId: rule.behaviorId, parameters: rule.getParametersJSon() };
-    this.be.saveRule(apiModel);
-
-    setTimeout(() => {
-      this.MoveComponent();
-    }, 50);
+    this.ruleService.saveRulePosition(rule);
+    this.FinishDrag();
   }
 
   functionDragEnd(event: CdkDragEnd, fn: FunctionModel) {
@@ -276,13 +274,35 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
     fn.x = position.x + AutomatizationComponent.boxCentre.x;
     fn.y = position.y + AutomatizationComponent.boxCentre.y;
     event.source.reset();
-    this.MoveComponent();
 
     this.be.saveFunction(fn.id, { name: fn.name, description: fn.description, x: fn.x, y: fn.y }).subscribe();
+    this.FinishDrag();
+  }
 
-    setTimeout(() => {
-      this.MoveComponent();
-    }, 50);
+  /** The box lands on its new place once the page rendered it, its lines follow it there. */
+  private FinishDrag() {
+    const lines = this.draggedLines;
+    this.draggedLines = [];
+
+    this.AfterRender(() => this.PositionLines(lines));
+  }
+
+  private PositionDraggedLines() {
+    if (this.draggedLines.length) {
+      this.zone.runOutsideAngular(() => this.PositionLines(this.draggedLines));
+    }
+  }
+
+  /** A line can be taken down by a sync in the meantime, and a removed line throws when it is positioned. */
+  private PositionLines(lines: LeaderLine[]) {
+    const current = new Set<LeaderLine>();
+    this.lines.forEach(drawn => current.add(drawn.line));
+
+    lines.forEach(line => {
+      if (current.has(line)) {
+        line.position();
+      }
+    });
   }
 
   SourceClick(source: string) {
@@ -303,75 +323,152 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
     this.messenger.addMessage("Set connection");
 
     if (this.source && this.destination) {
-      this.be.setConnection(this.source, this.destination).subscribe(x => {
-        this.CancelConnection();
-        this.be.GetAllConnections().subscribe(x => {
-          this.connections = x;
-          this.DrawConnections();
-        })
-      });
+      this.ruleService.toggleConnection(this.source, this.destination).subscribe(() => this.CancelConnection());
     }
   }
 
-  MoveComponent() {
-    this.ReDrawConnections();
-  }
-
+  /** Moves every line to where its pins are now, for when boxes changed their size or place. */
   ReDrawConnections(){
-    this.lines.forEach(line => {
-      line.position();
-    });
+    this.AfterRender(() => this.lines.forEach(drawn => drawn.line.position()));
   }
 
   /** Connections of the rule that lead to a box on another level and cannot be drawn here. */
   ExternalConnectionCount(rule: AutomatizationBase): number {
-    const own = new Set<string>([...rule.inputs.map(x => x.id), ...rule.outputs.map(x => x.id)]);
-
-    return this.connections.filter(connection =>
-      (own.has(connection.sourceId) && !this.visiblePoints.has(connection.destinationId)) ||
-      (own.has(connection.destinationId) && !this.visiblePoints.has(connection.sourceId))).length;
+    return this.externalCounts.get(rule.id) ?? 0;
   }
 
-  private OnLevelChanged(): void {
-    this.references = [];
-    this.lines.forEach(line => line.remove());
-    this.lines = [];
-    this.visiblePoints = this.ruleService.visiblePointIds();
-
-    // The boxes of the new level are rendered in the next tick, only then can lines be attached.
-    setTimeout(() => this.DrawConnections(), 100);
+  behaviourName(behaviourId: string): string {
+    return this.ruleService.behaviourName(behaviourId);
   }
 
-  DrawConnections(attempt: number = 0) {
-    // Only connections between two boxes of the level that is open can be drawn. The rest belongs to
-    // another level and is reported on the box itself instead.
-    const drawable = this.connections.filter(connection =>
-      this.visiblePoints.has(connection.sourceId) && this.visiblePoints.has(connection.destinationId));
+  private OnBoardChanged(): void {
+    this.externalCounts = this.CountExternalConnections();
+    this.ScheduleSync(true);
+  }
 
-    const missingReferences = drawable.some(connection =>
-      !this.references.some(ref => ref.id === connection.sourceId) ||
-      !this.references.some(ref => ref.id === connection.destinationId));
+  /**
+   * Counted once for every change of the board, not for every box on every change detection - that used
+   * to walk all connections once per box many times a second.
+   */
+  private CountExternalConnections(): Map<string, number> {
+    const owners = new Map<string, string>();
 
-    if (missingReferences && attempt < 10) {
-      setTimeout(() => this.DrawConnections(attempt + 1), 200);
-      return;
-    }
+    this.ruleService.visibleRules.forEach(rule => {
+      rule.inputs.forEach(input => owners.set(input.id, rule.id));
+      rule.outputs.forEach(output => owners.set(output.id, rule.id));
+    });
 
-    this.lines.forEach(line => line.remove());
-    this.lines = [];
-    drawable.forEach(connecion => {
-      let sourceElement = this.references.find(x => x.id == connecion.sourceId);
-      let destinationElement = this.references.find(x => x.id == connecion.destinationId);
+    const visible = this.ruleService.visiblePoints;
+    const counts = new Map<string, number>();
+    const count = (ruleId: string) => counts.set(ruleId, (counts.get(ruleId) ?? 0) + 1);
 
-      if (sourceElement?.elementRef._elementRef.nativeElement && destinationElement?.elementRef._elementRef.nativeElement) {
-        this.AddLine(sourceElement?.elementRef._elementRef.nativeElement, destinationElement?.elementRef._elementRef.nativeElement);
+    this.ruleService.Connections.forEach(connection => {
+      const sourceOwner = owners.get(connection.sourceId);
+      const destinationOwner = owners.get(connection.destinationId);
+
+      if (sourceOwner && !visible.has(connection.destinationId)) {
+        count(sourceOwner);
+      }
+
+      if (destinationOwner && !visible.has(connection.sourceId)) {
+        count(destinationOwner);
       }
     });
-    this.ReDrawConnections();
+
+    return counts;
   }
 
-  AddLine(source: HTMLElement, destination: HTMLElement) {
-    var line = new LeaderLine(
+  /** Runs once the page rendered what just changed, outside Angular so nothing is checked again for it. */
+  private AfterRender(action: () => void) {
+    this.zone.runOutsideAngular(() => requestAnimationFrame(action));
+  }
+
+  /** Many changes in a row are brought to the lines in a single pass. */
+  private ScheduleSync(reposition: boolean = false) {
+    this.repositionPending ||= reposition;
+    this.syncAttempts = 0;
+
+    if (this.syncRetry !== undefined) {
+      clearTimeout(this.syncRetry);
+      this.syncRetry = undefined;
+    }
+
+    if (this.syncFrame === undefined) {
+      this.zone.runOutsideAngular(() => this.syncFrame = requestAnimationFrame(() => this.SyncLines()));
+    }
+  }
+
+  /**
+   * Brings the lines up to date with the connections of the open level: a line that is no longer wanted
+   * is removed and a missing one drawn, the rest stays as it is. Drawing a line is expensive, so this
+   * runs outside Angular - the animated dash of a line would otherwise run change detection of the whole
+   * page in every frame - and spreads a lot of new lines over several frames.
+   */
+  private SyncLines() {
+    this.syncFrame = undefined;
+    this.syncRetry = undefined;
+    const started = performance.now();
+    const visible = this.ruleService.visiblePoints;
+
+    // Boxes that left the board took their pins with them.
+    this.pins.forEach((element, id) => {
+      if (!element.isConnected) {
+        this.pins.delete(id);
+      }
+    });
+
+    const wanted = new Map<string, { sourceId: string, destinationId: string }>();
+    this.ruleService.Connections.forEach(connection => {
+      if (visible.has(connection.sourceId) && visible.has(connection.destinationId)) {
+        wanted.set(connection.sourceId + '>' + connection.destinationId, connection);
+      }
+    });
+
+    this.lines.forEach((drawn, key) => {
+      const connection = wanted.get(key);
+
+      if (!connection || this.pins.get(connection.sourceId) !== drawn.source || this.pins.get(connection.destinationId) !== drawn.destination) {
+        drawn.line.remove();
+        this.lines.delete(key);
+      }
+    });
+
+    if (this.repositionPending) {
+      this.repositionPending = false;
+      this.lines.forEach(drawn => drawn.line.position());
+    }
+
+    let missingPins = false;
+
+    for (const [key, connection] of wanted) {
+      if (this.lines.has(key)) {
+        continue;
+      }
+
+      const source = this.pins.get(connection.sourceId);
+      const destination = this.pins.get(connection.destinationId);
+
+      if (!source || !destination) {
+        missingPins = true;
+        continue;
+      }
+
+      if (performance.now() - started > AutomatizationComponent.lineBudgetMs) {
+        this.syncFrame = requestAnimationFrame(() => this.SyncLines());
+        return;
+      }
+
+      this.lines.set(key, { line: this.CreateLine(source, destination), source, destination });
+    }
+
+    // The boxes of a level that was just opened may not be rendered yet.
+    if (missingPins && this.syncAttempts++ < AutomatizationComponent.pinRetries) {
+      this.syncRetry = setTimeout(() => this.SyncLines(), AutomatizationComponent.pinRetryMs);
+    }
+  }
+
+  private CreateLine(source: HTMLElement, destination: HTMLElement): LeaderLine {
+    return new LeaderLine(
       source,
       destination,
       {
@@ -391,11 +488,10 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
         outlineColor: '#0a0a0a',
         outline: true,
         outlineSize: 0.15,
-        dropShadow: { dx: 0, dy: 1, blur: 3, color: '#000000', opacity: 0.5 },
+        // No drop shadow: it is an SVG blur filter, painted again for every line in every frame of the dash animation.
         dash: {animation: true} // Animated dashed line
       }
     );
-    this.lines.push(line);
   };
 
   AddCustomInput() {
@@ -404,14 +500,25 @@ export class AutomatizationComponent implements OnInit, OnDestroy, AfterViewInit
 
     // Only once it exists on the server is there something to load.
     this.be.createActuator({ actuatorName: name, functionId: this.ruleService.currentFunctionId })
-      .subscribe(() => this.ruleService.LoadAllRules());
+      .subscribe(() => this.ruleService.Reload());
     this.newInputName = "";
   }
 
   ngOnDestroy(): void {
     this.stopDragging();
-    this.lines.forEach(line => line.remove());
-    this.ruleService.levelChanged = undefined;
+
+    if (this.syncFrame !== undefined) {
+      cancelAnimationFrame(this.syncFrame);
+    }
+
+    if (this.syncRetry !== undefined) {
+      clearTimeout(this.syncRetry);
+    }
+
+    this.lines.forEach(drawn => drawn.line.remove());
+    this.lines.clear();
+    this.pins.clear();
+    this.ruleService.boardChanged = undefined;
     window.removeEventListener('resize', this.onResize);
   }
 }

@@ -2,7 +2,7 @@
 
   <!-- Input ports, fed from this board -->
   <div class="left-buttons">
-    @for (port of Function?.inputPorts; track port) {
+    @for (port of Function?.inputPorts; track port.pointId) {
       <button
         class="input-button"
         [attr.data-type]="port.type"
@@ -33,7 +33,7 @@
 
   <!-- Output ports, read by this board -->
   <div class="right-buttons">
-    @for (port of Function?.outputPorts; track port) {
+    @for (port of Function?.outputPorts; track port.pointId) {
       <button
         class="output-button"
         [class.armed]="IsArmed(port.pointId)"

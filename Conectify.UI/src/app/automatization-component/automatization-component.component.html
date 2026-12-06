@@ -2,11 +2,11 @@
 
   <!-- Left Side Buttons -->
   <div class="left-buttons">
-    @for (input of Rule?.inputs; track input) {
+    @for (input of Rule?.inputs; track input.id) {
       <button
         class="input-button"
         [attr.data-type]="input.type"
-        [matTooltip]="TypeName(input.type) + ' input'"
+        [matTooltip]="InputTooltip(input.type)"
         matTooltipPosition="left"
         (click)="DestinationClick(input.id)"
         mat-raised-button
@@ -21,6 +21,9 @@
   <div class="center-content">
     <span class="component-kind">{{Kind}}</span>
     <div class="component-text" [matTooltip]="Rule?.description ?? ''">{{Rule?.description}}</div>
+    @if (OutputValues) {
+      <span class="output-values" [class.reached]="Reached" matTooltip="Last value on the outputs, every input connected to them reads it">{{OutputValues}}</span>
+    }
     @if (ExternalConnections > 0) {
       <span class="external-badge"
         matTooltip="Connections to blocks on another level, they are not drawn here">
@@ -32,11 +35,12 @@
 
   <!-- Right Side Buttons -->
   <div class="right-buttons">
-    @for (output of Rule?.outputs; track output) {
+    @for (output of Rule?.outputs; track output.id) {
       <button
         class="output-button"
         [class.armed]="IsArmed(output.id)"
-        matTooltip="Output - click it, then click an input"
+        [class.reached]="WasReached(output.id)"
+        [matTooltip]="OutputTooltip(output.id)"
         matTooltipPosition="right"
         (click)="SourceClick(output.id)"
         mat-raised-button
@@ -54,12 +58,16 @@
       <span>Edit</span>
     </button>
 
+    <button class="saveButton" mat-raised-button (click)="testClick()" matTooltip="Send a test value into the block">
+      <mat-icon>play_arrow</mat-icon>
+    </button>
+
     <button class="saveButton" mat-raised-button [matMenuTriggerFor]="moveMenu" matTooltip="Move to a function">
       <mat-icon>drive_file_move</mat-icon>
     </button>
 
     <mat-menu #moveMenu="matMenu">
-      @for (target of MoveTargets; track target) {
+      @for (target of MoveTargets; track target.id) {
         <button mat-menu-item
           (click)="MoveTo(target.id)">
           <mat-icon>folder</mat-icon>

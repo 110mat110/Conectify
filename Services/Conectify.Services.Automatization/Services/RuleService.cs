@@ -1,11 +1,14 @@
 ﻿using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Conectify.Shared.Library.Mapping;
 using Conectify.Services.Automatization.Database;
+using Conectify.Services.Automatization.Models;
 using Conectify.Services.Automatization.Models.ApiModels;
 using Conectify.Services.Automatization.Models.Database;
 using Conectify.Services.Automatization.Models.DTO;
 using Conectify.Services.Automatization.Rules;
 using Conectify.Services.Library;
+using Conectify.Shared.Library;
 using Conectify.Shared.Library.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -72,14 +75,14 @@ public class RuleService(IAutomatizationCache automatizationCache, IMapper mappe
             throw new Exception("Cannot add new input");
         }
 
-        var inputDTO = mapper.Map<InputPointDTO>(input);
-
-        inputDTO.Rule = rule;
         input.RuleId = rule.Id;
-        rule.Inputs.ToList().Add(inputDTO);
 
         await database.InputConnectors.AddAsync(input, ct);
         await database.SaveChangesAsync(ct);
+
+        // The running rule has to know the new pin too, otherwise nothing can be connected to it and the
+        // rule does not read it until the next full reload of the cache.
+        await automatizationCache.Reload(rule.Id, ct);
 
         return input.Id;
     }
@@ -95,13 +98,13 @@ public class RuleService(IAutomatizationCache automatizationCache, IMapper mappe
             throw new Exception("Cannot add new output");
         }
 
-        var outputDTO = new OutputPointDTO(rule.Id, services);
-
         output.RuleId = rule.Id;
-        rule.Outputs.ToList().Add(outputDTO);
 
         await database.OutputConnectors.AddAsync(output, ct);
         await database.SaveChangesAsync(ct);
+
+        // Same as for an input: a pin the cache does not know cannot be connected and never fires.
+        await automatizationCache.Reload(rule.Id, ct);
 
         return output.Id;
     }
@@ -248,6 +251,120 @@ public class RuleService(IAutomatizationCache automatizationCache, IMapper mappe
         logger.LogInformation("Remove: rule {RuleId} deleted", ruleId);
 
         return true;
+    }
+
+    /// <summary>
+    /// Sends a value into a rule the way a real event would, so that an automatization can be tried out
+    /// from the UI. Everything behind the rule reacts for real - an OUTPUT rule reached by the value
+    /// switches its device. Null when the rule does not exist.
+    /// </summary>
+    public async Task<TestValueResultApiModel?> SendTestValue(Guid ruleId, TestValueApiModel test, CancellationToken ct = default)
+    {
+        var rule = await automatizationCache.GetRuleByIdAsync(ruleId, ct);
+
+        if (rule is null)
+        {
+            logger.LogWarning("SendTestValue: rule {RuleId} not found", ruleId);
+            return null;
+        }
+
+        var evnt = new AutomatisationEvent()
+        {
+            Id = Guid.NewGuid(),
+            Name = "Test value",
+            Type = string.IsNullOrWhiteSpace(test.Type) ? Constants.Events.Value : test.Type.Trim(),
+            NumericValue = test.NumericValue,
+            StringValue = test.StringValue ?? string.Empty,
+            Unit = test.Unit ?? string.Empty,
+            // A source rule passes the event on unchanged, so it looks as if its sensor had sent it.
+            SourceId = rule.SourceSensorId ?? rule.Id,
+            TimeCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+
+        logger.LogInformation("SendTestValue: rule {RuleId} mode={Mode} type={Type} numeric={NumericValue} string={StringValue}",
+            ruleId, test.Mode, evnt.Type, evnt.NumericValue, evnt.StringValue);
+
+        var before = await SnapshotOutputs();
+        string? error = null;
+
+        try
+        {
+            if (test.Mode == TestValueMode.Output)
+            {
+                if (!rule.Outputs.Any())
+                {
+                    error = "The block has no outputs to send the value from.";
+                }
+                else
+                {
+                    await rule.SetAllOutputs(evnt, trigger: true);
+                }
+            }
+            else
+            {
+                await rule.OnTrigger(evnt, default, services.GetService<IMeterFactory>()!);
+            }
+        }
+        catch (Exception ex)
+        {
+            // The value got as far as it could, what it reached until then is still worth showing.
+            logger.LogWarning(ex, "SendTestValue: rule {RuleId} failed", ruleId);
+            error = ex.Message;
+        }
+
+        var after = await SnapshotOutputs();
+
+        return new TestValueResultApiModel()
+        {
+            Error = error,
+            // An output that took the value holds a new event. A real event arriving meanwhile shows up
+            // here as well, there is no telling the two apart.
+            Reached = after
+                .Where(output => output.Value.Event is not null && (!before.TryGetValue(output.Key, out var old) || !ReferenceEquals(old, output.Value.Event)))
+                .Select(output => output.Key)
+                .ToList(),
+            Values = ToOutputValues(after),
+        };
+    }
+
+    /// <summary>Last values of all outputs, what a rule reading them would get right now.</summary>
+    public async Task<IEnumerable<OutputValueApiModel>> GetOutputValues()
+    {
+        return ToOutputValues(await SnapshotOutputs());
+    }
+
+    private async Task<Dictionary<Guid, (Guid RuleId, AutomatisationEvent? Event)>> SnapshotOutputs()
+    {
+        var rules = await automatizationCache.GetAllRulesAsync();
+        var snapshot = new Dictionary<Guid, (Guid RuleId, AutomatisationEvent? Event)>();
+
+        foreach (var rule in rules)
+        {
+            foreach (var output in rule.Outputs)
+            {
+                snapshot[output.Id] = (rule.Id, output.Event);
+            }
+        }
+
+        return snapshot;
+    }
+
+    private static List<OutputValueApiModel> ToOutputValues(Dictionary<Guid, (Guid RuleId, AutomatisationEvent? Event)> snapshot)
+    {
+        return snapshot
+            .Where(output => output.Value.Event is not null)
+            .Select(output => new OutputValueApiModel()
+            {
+                OutputId = output.Key,
+                RuleId = output.Value.RuleId,
+                Name = output.Value.Event!.Name,
+                Type = output.Value.Event.Type,
+                NumericValue = output.Value.Event.NumericValue,
+                StringValue = output.Value.Event.StringValue,
+                Unit = output.Value.Event.Unit,
+                TimeCreated = output.Value.Event.TimeCreated,
+            })
+            .ToList();
     }
 
     public async Task<GetRuleApiModel?> GetRule(Guid ruleId)

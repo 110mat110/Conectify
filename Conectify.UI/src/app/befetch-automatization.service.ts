@@ -10,6 +10,7 @@ import { EditRule } from 'src/models/Automatization/EditRule';
 import { RuleConnection } from 'src/models/Automatization/RuleConnection';
 import { CreateActuatorApi } from 'src/models/actuator';
 import { AddFunctionPort, CreateFunction, EditFunction, FunctionModel, MoveToFunction } from 'src/models/Automatization/FunctionModel';
+import { OutputValue, TestValue, TestValueResult } from 'src/models/Automatization/TestValue';
 
 @Injectable({
   providedIn: 'root'
@@ -76,8 +77,8 @@ export class BefetchAutomatizationService {
     this.http.delete(this.adresses.parameterChange(source, destination)).subscribe();
   }
 
-  saveRule(rule: EditRule) {
-    this.http.put(this.adresses.editRule(rule.id), rule).subscribe();
+  saveRule(rule: EditRule): Observable<any> {
+    return this.http.put(this.adresses.editRule(rule.id), rule);
   }
 
   createActuator(actuator: CreateActuatorApi): Observable<any> {
@@ -97,5 +98,13 @@ export class BefetchAutomatizationService {
 
   getRule(ruleId: string): Observable<RuleModel>{
     return this.http.get<RuleModel>(this.adresses.rule(ruleId))
+  }
+
+  sendTestValue(ruleId: string, value: TestValue): Observable<TestValueResult> {
+    return this.http.post<TestValueResult>(this.adresses.testRule(ruleId), value, this.httpOptions);
+  }
+
+  getOutputValues(): Observable<OutputValue[]> {
+    return this.http.get<OutputValue[]>(this.adresses.outputValues());
   }
 }

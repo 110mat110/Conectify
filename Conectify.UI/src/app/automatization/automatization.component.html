@@ -10,7 +10,7 @@
           <mat-icon>home</mat-icon>
           <span>Board</span>
         </button>
-        @for (crumb of ruleService.breadcrumb; track crumb) {
+        @for (crumb of ruleService.breadcrumb; track crumb.id) {
           <mat-icon class="crumb-separator">chevron_right</mat-icon>
           <button class="crumb" [class.current]="crumb.id == ruleService.currentFunctionId" (click)="OpenFunction(crumb.id)">
             <mat-icon>folder</mat-icon>
@@ -25,7 +25,7 @@
         <span class="action-label">Rule</span>
         <select class="field" [(ngModel)]="selectedRuleId" aria-label="Rule to add">
           <option value="" disabled>Choose a rule…</option>
-          @for (rule of supportedRules; track rule) {
+          @for (rule of supportedRules; track rule.id) {
             <option [value]="rule.id">{{rule.name}}</option>
           }
         </select>
@@ -53,6 +53,16 @@
         <button class="action-button" [disabled]="!newInputName.trim()" (click)="AddCustomInput()">
           <mat-icon>input</mat-icon>
           <span>Create</span>
+        </button>
+      </div>
+
+      <!-- Values on the outputs are read once with the board, after real events they can be read again -->
+      <div class="action">
+        <span class="action-label">Values</span>
+        <button class="action-button" (click)="ruleService.refreshOutputValues()"
+          matTooltip="Read the last value of every output again">
+          <mat-icon>refresh</mat-icon>
+          <span>Refresh</span>
         </button>
       </div>
     </div>
@@ -103,25 +113,28 @@
     </p>
   }
 
-  @for (rule of ruleService.visibleRules; track rule; let i = $index) {
+  <!-- Tracked by id: a box survives a reload of the board, so do its pins and the lines drawn to them -->
+  @for (rule of ruleService.visibleRules; track rule.id; let i = $index) {
     <div
       [id]="'rule-' + i"
       [style.left.px]="rule.drawingPos.x"
       [style.top.px]="rule.drawingPos.y"
       class="example-box"
       cdkDrag
+      (cdkDragStarted)="onDragStarted($event)"
       (cdkDragEnded)="dragEnd($event, rule)"
       (cdkDragMoved)="onDragMoved($event)">
       <app-automatization-component (buttonGenerated)="handleButtonGenerated($event)" [Rule]='rule' [Cage]='this'></app-automatization-component>
     </div>
   }
 
-  @for (fn of ruleService.visibleFunctions; track fn) {
+  @for (fn of ruleService.visibleFunctions; track fn.id) {
     <div
       [style.left.px]="functionDrawingPos(fn).x"
       [style.top.px]="functionDrawingPos(fn).y"
       class="example-box function-box"
       cdkDrag
+      (cdkDragStarted)="onDragStarted($event)"
       (cdkDragEnded)="functionDragEnd($event, fn)"
       (cdkDragMoved)="onDragMoved($event)">
       <app-automatization-function (buttonGenerated)="handleButtonGenerated($event)" [Function]='fn' [Cage]='this'></app-automatization-function>

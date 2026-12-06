@@ -24,6 +24,7 @@ import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { AutomatizationComponentComponent } from './automatization-component/automatization-component.component';
 import { AutomatizationFunctionComponent } from './automatization-function/automatization-function.component';
 import { AutomatizationFunctionEditComponent } from './automatization-function-edit/automatization-function-edit.component';
+import { AutomatizationTestComponent } from './automatization-test/automatization-test.component';
 import { SelectInputSensorOverlayComponent } from './select-input-sensor-overlay/select-input-sensor-overlay.component';
 import {DragDropModule} from '@angular/cdk/drag-drop';
 import { AutChangeDestinationComponent } from './aut-change-destination/aut-change-destination.component';
@@ -75,6 +76,7 @@ import { ServiceWorkerModule } from '@angular/service-worker';
         AutomatizationComponentComponent,
         AutomatizationFunctionComponent,
         AutomatizationFunctionEditComponent,
+        AutomatizationTestComponent,
         SelectInputSensorOverlayComponent,
         AutChangeDestinationComponent,
         SelectDestinationActuatorOverlayComponent,

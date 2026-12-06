@@ -1,0 +1,60 @@
+<h4>Test {{blockName}}</h4>
+
+<div class="test-body">
+  <div class="row">
+    <mat-form-field appearance="fill" subscriptSizing="dynamic" class="field">
+      <mat-label>Number</mat-label>
+      <input matInput type="number" [(ngModel)]="numericValue" name="numericValue">
+    </mat-form-field>
+
+    <mat-form-field appearance="fill" subscriptSizing="dynamic" class="field narrow">
+      <mat-label>Unit</mat-label>
+      <input matInput [(ngModel)]="unit" name="unit">
+    </mat-form-field>
+  </div>
+
+  <div class="row">
+    <mat-form-field appearance="fill" subscriptSizing="dynamic" class="field">
+      <mat-label>Text</mat-label>
+      <input matInput [(ngModel)]="stringValue" name="stringValue">
+    </mat-form-field>
+
+    <mat-form-field appearance="fill" subscriptSizing="dynamic" class="field narrow">
+      <mat-label>Event type</mat-label>
+      <input matInput [(ngModel)]="type" name="eventType">
+    </mat-form-field>
+  </div>
+
+  <ul class="modes">
+    <li><b>Run block</b> - the block works as if the value came to its trigger input.</li>
+    <li><b>Send from outputs</b> - the block passes the value on without running, for time rules, set value or to fake any block.</li>
+  </ul>
+
+  <p class="warning">
+    <mat-icon>warning_amber</mat-icon>
+    <span>Everything behind the block reacts for real - an OUTPUT block reached by the value switches its device.</span>
+  </p>
+
+  @if (result) {
+    <div class="result" [class.error]="result.error">
+      @if (result.error) {
+        <span>{{result.error}}</span>
+      }
+      @if (result.reached.length) {
+        <span>The value went through: {{result.reached.join(', ')}}. Its outputs are highlighted on the board.</span>
+      } @else if (!result.error) {
+        <span>
+          No output took the value. The block may act later (delay) or only on a device (output, HTTP) - or the value
+          stopped: an ON EVENT filter, a decision that did not hold, or a connection to a value input, which never
+          starts a block. Only a trigger input does.
+        </span>
+      }
+    </div>
+  }
+</div>
+
+<div class="test-actions">
+  <button class="primary" [disabled]="sending" (click)="Send(modes.Run)">Run block</button>
+  <button [disabled]="sending || !hasOutputs" (click)="Send(modes.Output)">Send from outputs</button>
+  <button (click)="Close()">Close</button>
+</div>

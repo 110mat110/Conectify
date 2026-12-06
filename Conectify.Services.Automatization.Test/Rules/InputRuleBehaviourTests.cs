@@ -91,6 +91,53 @@ public class InputRuleBehaviourTests
     }
 
     [Fact]
+    public async Task InitializationValue_WithoutSensor_ShouldNotAskServer()
+    {
+        var connectorService = A.Fake<IConnectorService>();
+        var services = new ServiceCollection();
+        services.AddSingleton(connectorService);
+        var serviceProvider = services.BuildServiceProvider();
+
+        IRuleBehavior behaviour = new InputRuleBehaviour(serviceProvider);
+        var output = new OutputPointDTO(Guid.NewGuid(), serviceProvider);
+        var rule = new RuleDTO
+        {
+            Outputs = [output],
+            ParametersJson = "{}",
+        };
+
+        await behaviour.InitializationValue(rule, null);
+
+        A.CallTo(() => connectorService.LoadLastValue(A<Guid>._, A<CancellationToken>._)).MustNotHaveHappened();
+        Assert.Null(output.Event);
+    }
+
+    [Fact]
+    public async Task InitializationValue_WithSensor_ShouldStartWithItsLastValue()
+    {
+        var sensorId = Guid.NewGuid();
+        var connectorService = A.Fake<IConnectorService>();
+        A.CallTo(() => connectorService.LoadLastValue(sensorId, A<CancellationToken>._))
+            .Returns(Task.FromResult<Conectify.Shared.Library.Models.Values.ApiEvent?>(new() { NumericValue = 21.5f, Unit = "°C" }));
+
+        var services = new ServiceCollection();
+        services.AddSingleton(connectorService);
+        var serviceProvider = services.BuildServiceProvider();
+
+        IRuleBehavior behaviour = new InputRuleBehaviour(serviceProvider);
+        var output = new OutputPointDTO(Guid.NewGuid(), serviceProvider);
+        var rule = new RuleDTO
+        {
+            Outputs = [output],
+            ParametersJson = JsonConvert.SerializeObject(new { SourceSensorId = sensorId, Event = "all" }),
+        };
+
+        await behaviour.InitializationValue(rule, null);
+
+        Assert.Equal(21.5f, output.Event?.NumericValue);
+    }
+
+    [Fact]
     public void GetId_ShouldReturnConsistentGuid()
     {
         var serviceProvider = new ServiceCollection().BuildServiceProvider();
