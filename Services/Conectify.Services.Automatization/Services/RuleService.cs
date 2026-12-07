@@ -320,7 +320,7 @@ public class RuleService(IAutomatizationCache automatizationCache, IMapper mappe
             // An output that took the value holds a new event. A real event arriving meanwhile shows up
             // here as well, there is no telling the two apart.
             Reached = after
-                .Where(output => output.Value.Event is not null && (!before.TryGetValue(output.Key, out var old) || !ReferenceEquals(old, output.Value.Event)))
+                .Where(output => output.Value.Event is not null && (!before.TryGetValue(output.Key, out var old) || !ReferenceEquals(old.Event, output.Value.Event)))
                 .Select(output => output.Key)
                 .ToList(),
             Values = ToOutputValues(after),

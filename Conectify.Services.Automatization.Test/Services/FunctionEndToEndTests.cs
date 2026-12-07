@@ -171,6 +171,99 @@ public class FunctionEndToEndTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task TestValueMarksOnlyTheOutputsItWentThrough()
+    {
+        var world = new World();
+        var tested = await world.AddSetValue(null, 5, "tested");
+        var other = await world.AddSetValue(null, 7, "other");
+
+        // The other block holds a value from before, it must not look as if the test went through it.
+        await world.Rules.SendTestValue(other.Id, new TestValueApiModel { Mode = TestValueMode.Run });
+        var result = await world.Rules.SendTestValue(tested.Id, new TestValueApiModel { Mode = TestValueMode.Run });
+
+        Assert.Equal(Assert.Single(tested.Outputs).Id, Assert.Single(result!.Reached));
+    }
+
+    /// <summary>
+    /// A port is a connection crossing the border of a function, so it has to act like one: whether a value
+    /// starts the block behind it is up to the input it reaches, not up to the kind of the port.
+    /// </summary>
+    [Fact]
+    public async Task ValueOutputOfAFunctionStartsTheBlockOnTheBoardBehindIt()
+    {
+        var world = new World();
+        var actuatorId = Guid.NewGuid();
+        A.CallTo(() => world.Connector.LoadActuator(actuatorId, A<CancellationToken>._))
+            .Returns(Task.FromResult<ApiActuator?>(new ApiActuator { Id = actuatorId, Name = "Blinds" }));
+
+        var function = await world.Functions.AddFunction(new CreateFunctionApiModel { Name = "Blinds" });
+        var portIn = await world.Functions.AddPort(function.Id, new AddFunctionPortApiModel { Direction = FunctionPortDirection.Input, Type = InputTypeEnum.Trigger, Name = "Start" });
+        var portOut = await world.Functions.AddPort(function.Id, new AddFunctionPortApiModel { Direction = FunctionPortDirection.Output, Type = InputTypeEnum.Value, Name = "Position" });
+
+        var sensor = await world.Rules.AddNewRule(new InputRuleBehaviour(world.Services).GetId(), null, default);
+        var blinds = await world.Rules.AddNewRule(new OutputRuleBehaviour(world.Services).GetId(), null, default);
+        await world.Rules.EditRule(blinds.Id, new EditRuleApiModel { Parameters = JsonConvert.SerializeObject(new { DestinationId = actuatorId }) });
+
+        await world.Connect(sensor, 0, portIn, InputTypeEnum.Trigger);
+        await world.Connect(portIn, 0, portOut, InputTypeEnum.Value);
+        await world.Connect(portOut, 0, blinds, InputTypeEnum.Trigger);
+
+        await world.SendSensorValue(sensor.Id, 40);
+
+        Assert.Equal(40, Assert.Single(world.SentCommands()).NumericValue);
+    }
+
+    [Fact]
+    public async Task ValueInputOfAFunctionStartsTheBlockInsideBehindIt()
+    {
+        var world = new World();
+        var actuatorId = Guid.NewGuid();
+        A.CallTo(() => world.Connector.LoadActuator(actuatorId, A<CancellationToken>._))
+            .Returns(Task.FromResult<ApiActuator?>(new ApiActuator { Id = actuatorId, Name = "Blinds" }));
+
+        var function = await world.Functions.AddFunction(new CreateFunctionApiModel { Name = "Blinds" });
+        var portIn = await world.Functions.AddPort(function.Id, new AddFunctionPortApiModel { Direction = FunctionPortDirection.Input, Type = InputTypeEnum.Value, Name = "Position" });
+
+        var sensor = await world.Rules.AddNewRule(new InputRuleBehaviour(world.Services).GetId(), null, default);
+        var blinds = await world.Rules.AddNewRule(new OutputRuleBehaviour(world.Services).GetId(), function.Id, default);
+        await world.Rules.EditRule(blinds.Id, new EditRuleApiModel { Parameters = JsonConvert.SerializeObject(new { DestinationId = actuatorId }) });
+
+        await world.Connect(sensor, 0, portIn, InputTypeEnum.Value);
+        await world.Connect(portIn, 0, blinds, InputTypeEnum.Trigger);
+
+        await world.SendSensorValue(sensor.Id, 40);
+
+        Assert.Equal(40, Assert.Single(world.SentCommands()).NumericValue);
+    }
+
+    [Fact]
+    public async Task ValueThroughAPortIntoAValueInputDoesNotStartTheBlock()
+    {
+        var world = new World();
+        var actuatorId = Guid.NewGuid();
+        A.CallTo(() => world.Connector.LoadActuator(actuatorId, A<CancellationToken>._))
+            .Returns(Task.FromResult<ApiActuator?>(new ApiActuator { Id = actuatorId, Name = "Blinds" }));
+
+        var function = await world.Functions.AddFunction(new CreateFunctionApiModel { Name = "Blinds" });
+        var portOut = await world.Functions.AddPort(function.Id, new AddFunctionPortApiModel { Direction = FunctionPortDirection.Output, Type = InputTypeEnum.Value, Name = "Position" });
+
+        var sensor = await world.Rules.AddNewRule(new InputRuleBehaviour(world.Services).GetId(), function.Id, default);
+        var decision = await world.Rules.AddNewRule(new DecisionRuleBehaviour(world.Services).GetId(), null, default);
+        await world.Rules.EditRule(decision.Id, new EditRuleApiModel { Parameters = JsonConvert.SerializeObject(new { Rule = ">" }) });
+        var blinds = await world.Rules.AddNewRule(new OutputRuleBehaviour(world.Services).GetId(), null, default);
+        await world.Rules.EditRule(blinds.Id, new EditRuleApiModel { Parameters = JsonConvert.SerializeObject(new { DestinationId = actuatorId }) });
+
+        await world.Connect(sensor, 0, portOut, InputTypeEnum.Value);
+        // Only read when the decision runs - and nothing runs it.
+        await world.Connect(portOut, 0, decision, InputTypeEnum.Value);
+        await world.Connect(decision, 0, blinds, InputTypeEnum.Trigger);
+
+        await world.SendSensorValue(sensor.Id, 40);
+
+        Assert.Empty(world.SentCommands());
+    }
+
+    [Fact]
     public async Task TestValueForAnUnknownRuleIsRefused()
     {
         var world = new World();

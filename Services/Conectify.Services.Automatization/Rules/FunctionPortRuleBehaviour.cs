@@ -42,11 +42,10 @@ public abstract class FunctionPortRuleBehaviour(IServiceProvider serviceProvider
 
     public async Task Execute(RuleDTO masterRule, AutomatisationEvent triggerValue, CancellationToken ct = default)
     {
-        // A trigger port passes the pulse on. A value port only refreshes what readers behind it pull,
-        // triggering there would turn a plain value update into a run of the whole branch.
-        var isTrigger = masterRule.Inputs.Any(x => x.Type == InputTypeEnum.Trigger);
-
-        await masterRule.SetAllOutputs(triggerValue, isTrigger);
+        // Passed on as a plain connection would pass it: the input it reaches decides, a trigger input runs
+        // its block, a value or parameter input only holds it to be read. A value port used to keep the value
+        // to itself, so nothing behind the border of the function ever ran from it.
+        await masterRule.SetAllOutputs(triggerValue, trigger: true);
     }
 
     public async Task InitializationValue(RuleDTO rule, RuleDTO? oldDTO)

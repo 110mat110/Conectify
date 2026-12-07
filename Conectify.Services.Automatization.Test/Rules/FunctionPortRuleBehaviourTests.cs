@@ -44,7 +44,7 @@ public class FunctionPortRuleBehaviourTests
     }
 
     [Fact]
-    public async Task Execute_ValuePort_DoesNotRunTheRulesBehindIt()
+    public async Task Execute_ValuePort_PassesTheValueOnLikeAConnection()
     {
         var behaviour = new FunctionInputRuleBehaviour(serviceProvider);
         var output = new OutputPointDTO(Guid.NewGuid(), serviceProvider);
@@ -57,8 +57,9 @@ public class FunctionPortRuleBehaviourTests
 
         await behaviour.Execute(rule, new AutomatisationEvent { NumericValue = 1 }, CancellationToken.None);
 
-        // A value only refreshes what readers pull, so nothing downstream is looked up.
-        A.CallTo(() => cache.GetNextInputs(output.Id)).MustNotHaveHappened();
+        // Handed to the inputs behind the port, each of them decides whether its block runs - only a trigger
+        // input does. Keeping it from them meant no block behind a value port ever ran.
+        A.CallTo(() => cache.GetNextInputs(output.Id)).MustHaveHappened();
     }
 
     [Fact]
