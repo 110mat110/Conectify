@@ -1,5 +1,6 @@
 ﻿using Conectify.Shared.Library.Mapping;
 using Conectify.Database;
+using Conectify.Database.Models;
 using Conectify.Server.Services;
 using Conectify.Shared.Library.Models;
 using Conectify.Shared.Maps;
@@ -72,5 +73,63 @@ public class MetadataServiceTest
 
         var metadatas = await service.GetAllMetadata();
         Assert.Equal(2, metadatas.Count());
+    }
+
+    [Fact]
+    public async Task ItShallPersistRemovalOfDeviceMetadataById()
+    {
+        var db = new ConectifyDb(dbContextoptions);
+        var connectorId = Guid.NewGuid();
+        db.DeviceMetadata.Add(new MetadataConnector<Device>() { Id = connectorId, DeviceId = Guid.NewGuid(), MetadataId = Guid.NewGuid() });
+        db.SaveChanges();
+
+        var result = await new MetadataService(new ConectifyDb(dbContextoptions), mapper).Remove(connectorId);
+
+        Assert.True(result);
+        Assert.Empty(new ConectifyDb(dbContextoptions).DeviceMetadata);
+    }
+
+    [Fact]
+    public async Task ItShallPersistRemovalOfSensorAndActuatorMetadataById()
+    {
+        var db = new ConectifyDb(dbContextoptions);
+        var sensorConnectorId = Guid.NewGuid();
+        var actuatorConnectorId = Guid.NewGuid();
+        db.SensorMetadata.Add(new MetadataConnector<Sensor>() { Id = sensorConnectorId, DeviceId = Guid.NewGuid(), MetadataId = Guid.NewGuid() });
+        db.ActuatorMetadatas.Add(new MetadataConnector<Actuator>() { Id = actuatorConnectorId, DeviceId = Guid.NewGuid(), MetadataId = Guid.NewGuid() });
+        db.SaveChanges();
+
+        Assert.True(await new MetadataService(new ConectifyDb(dbContextoptions), mapper).Remove(sensorConnectorId));
+        Assert.True(await new MetadataService(new ConectifyDb(dbContextoptions), mapper).Remove(actuatorConnectorId));
+
+        var check = new ConectifyDb(dbContextoptions);
+        Assert.Empty(check.SensorMetadata);
+        Assert.Empty(check.ActuatorMetadatas);
+    }
+
+    [Fact]
+    public async Task ItShallPersistRemovalByMetadataAndDevice()
+    {
+        var db = new ConectifyDb(dbContextoptions);
+        var deviceId = Guid.NewGuid();
+        var metadataId = Guid.NewGuid();
+        var otherMetadataId = Guid.NewGuid();
+        db.SensorMetadata.Add(new MetadataConnector<Sensor>() { Id = Guid.NewGuid(), DeviceId = deviceId, MetadataId = metadataId });
+        db.SensorMetadata.Add(new MetadataConnector<Sensor>() { Id = Guid.NewGuid(), DeviceId = deviceId, MetadataId = otherMetadataId });
+        db.SaveChanges();
+
+        var result = await new MetadataService(new ConectifyDb(dbContextoptions), mapper).Remove(metadataId, deviceId);
+
+        Assert.True(result);
+        var remaining = Assert.Single(new ConectifyDb(dbContextoptions).SensorMetadata);
+        Assert.Equal(otherMetadataId, remaining.MetadataId);
+    }
+
+    [Fact]
+    public async Task ItShallReturnFalseWhenRemovingUnknownMetadata()
+    {
+        var result = await new MetadataService(new ConectifyDb(dbContextoptions), mapper).Remove(Guid.NewGuid());
+
+        Assert.False(result);
     }
 }

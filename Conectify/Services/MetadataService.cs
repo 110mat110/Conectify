@@ -3,6 +3,7 @@ using Conectify.Database;
 using Conectify.Database.Models;
 using Conectify.Shared.Library.Models;
 using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
 
 namespace Conectify.Server.Services;
 
@@ -56,59 +57,28 @@ public class MetadataService : IMetadataService
 
     public async Task<bool> Remove(Guid metadataId, Guid deviceId, CancellationToken ct = default)
     {
-        var deviceMetadata = await database.Set<MetadataConnector<Device>>().FirstOrDefaultAsync(x => x.MetadataId == metadataId && x.DeviceId == deviceId, ct);
-
-        if (deviceMetadata != null)
-        {
-            database.Set<MetadataConnector<Device>>().Remove(deviceMetadata);
-            return true;
-        }
-
-        var actuatorMetadata = await database.Set<MetadataConnector<Actuator>>().FirstOrDefaultAsync(x => x.MetadataId == metadataId && x.DeviceId == deviceId, ct);
-
-        if (actuatorMetadata != null)
-        {
-            database.Set<MetadataConnector<Actuator>>().Remove(actuatorMetadata);
-            return true;
-        }
-
-        var sensorMetadata = await database.Set<MetadataConnector<Sensor>>().FirstOrDefaultAsync(x => x.MetadataId == metadataId && x.DeviceId == deviceId, ct);
-
-        if (sensorMetadata != null)
-        {
-            database.Set<MetadataConnector<Sensor>>().Remove(sensorMetadata);
-            return true;
-        }
-
-        return false;
+        return await RemoveFirst<Device>(x => x.MetadataId == metadataId && x.DeviceId == deviceId, ct)
+            || await RemoveFirst<Actuator>(x => x.MetadataId == metadataId && x.DeviceId == deviceId, ct)
+            || await RemoveFirst<Sensor>(x => x.MetadataId == metadataId && x.DeviceId == deviceId, ct);
     }
 
     public async Task<bool> Remove(Guid id, CancellationToken ct = default)
     {
-        var deviceMetadata = await database.Set<MetadataConnector<Device>>().FirstOrDefaultAsync(x => x.Id == id, ct);
+        return await RemoveFirst<Device>(x => x.Id == id, ct)
+            || await RemoveFirst<Actuator>(x => x.Id == id, ct)
+            || await RemoveFirst<Sensor>(x => x.Id == id, ct);
+    }
 
-        if (deviceMetadata != null)
+    private async Task<bool> RemoveFirst<T>(Expression<Func<MetadataConnector<T>, bool>> predicate, CancellationToken ct)
+    {
+        var metadata = await database.Set<MetadataConnector<T>>().FirstOrDefaultAsync(predicate, ct);
+        if (metadata is null)
         {
-            database.Set<MetadataConnector<Device>>().Remove(deviceMetadata);
-            return true;
+            return false;
         }
 
-        var actuatorMetadata = await database.Set<MetadataConnector<Actuator>>().FirstOrDefaultAsync(x => x.Id == id, ct);
-
-        if (actuatorMetadata != null)
-        {
-            database.Set<MetadataConnector<Actuator>>().Remove(actuatorMetadata);
-            return true;
-        }
-
-        var sensorMetadata = await database.Set<MetadataConnector<Sensor>>().FirstOrDefaultAsync(x => x.Id == id, ct);
-
-        if (sensorMetadata != null)
-        {
-            database.Set<MetadataConnector<Sensor>>().Remove(sensorMetadata);
-            return true;
-        }
-
-        return false;
+        database.Set<MetadataConnector<T>>().Remove(metadata);
+        await database.SaveChangesAsync(ct);
+        return true;
     }
 }

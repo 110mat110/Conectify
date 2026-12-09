@@ -17,12 +17,21 @@ export interface ApiMetadata{
 
 export interface ApiMetadataConnector{
     name: string,
-    numericValue: number,
+    numericValue: number | null,
     stringValue: string,
     unit: string;
-    minVal: number,
-    maxVal: number,
+    minVal: number | null,
+    maxVal: number | null,
     metadataId: string,
     deviceId: string,
     typeValue: number,
 }
+
+/** What a metadata connector hangs on; each kind has its own endpoint on the server. */
+export type MetadataTargetKind = 'device' | 'sensor' | 'actuator';
+
+/**
+ * Device metadata whose StringValue is the page the Things "Panel" tab shows instead of http://{ip}/.
+ * "<server>" in it is replaced by the host the app talks to, see AdressesService.resolveServerLink.
+ */
+export const SOURCE_METADATA = "Source";

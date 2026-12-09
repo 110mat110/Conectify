@@ -9,7 +9,7 @@ import { Actuator } from 'src/models/actuator';
 import { WebsocketAction } from 'src/models/InputBareValue';
 import { OutputCreatorService } from './output-creator.service';
 import { Device } from 'src/models/thing';
-import { ApiMetadata, ApiMetadataConnector, Metadata } from 'src/models/metadata';
+import { ApiMetadata, ApiMetadataConnector, Metadata, MetadataTargetKind } from 'src/models/metadata';
 import { AddDashboardApi, EditDashboardApi } from 'src/models/Dashboard/addDashboardApi';
 import { DashboardApi } from 'src/models/Dashboard/DashboardApi';
 import { AddDashboardDeviceApi } from 'src/models/Dashboard/DashboardDevice';
@@ -55,18 +55,30 @@ export class BEFetcherService {
     return this.http.get<Metadata[]>(this.adresses.getActuatorMetdatas(id));
   }
   postActuatorMetadata(metadata: ApiMetadataConnector): void {
-    this.http.post(this.adresses.postActuatorMetadata(), metadata, this.httpOptions).subscribe();
-    this.messenger.addMessage("Sending metadata {" + JSON.stringify(metadata) + "} to adress: " + this.adresses.postActuatorMetadata());
+    this.sendMetadata('actuator', metadata).subscribe();
   }
 
   postSensorMetadata(metadata: ApiMetadataConnector): void {
-    this.http.post(this.adresses.postSensorMetadata(), metadata, this.httpOptions).subscribe();
-    this.messenger.addMessage("Sending metadata {" + JSON.stringify(metadata) + "} to adress: " + this.adresses.postSensorMetadata());
+    this.sendMetadata('sensor', metadata).subscribe();
   }
 
   postDeviceMetadata(metadata: ApiMetadataConnector): void {
-    this.http.post(this.adresses.postDeviceMetadata(), metadata, this.httpOptions).subscribe();
-    this.messenger.addMessage("Sending metadata {" + JSON.stringify(metadata) + "} to adress: " + this.adresses.postDeviceMetadata());
+    this.sendMetadata('device', metadata).subscribe();
+  }
+
+  /** Adds or updates metadata on a device, sensor or actuator; errors when the server refuses it. */
+  sendMetadata(kind: MetadataTargetKind, metadata: ApiMetadataConnector): Observable<unknown> {
+    const url = kind === 'device' ? this.adresses.postDeviceMetadata()
+      : kind === 'sensor' ? this.adresses.postSensorMetadata()
+      : this.adresses.postActuatorMetadata();
+    this.messenger.addMessage("Sending metadata {" + JSON.stringify(metadata) + "} to adress: " + url);
+    return this.http.post(url, metadata, this.httpOptions);
+  }
+
+  getMetadataOf(kind: MetadataTargetKind, id: string): Observable<Metadata[]> {
+    return kind === 'device' ? this.getDeviceMetadata(id)
+      : kind === 'sensor' ? this.getSensorMetadatas(id)
+      : this.getActuatorMetadatas(id);
   }
 
   getSensorMetadatas(id: string): Observable<Metadata[]> {
@@ -182,8 +194,9 @@ export class BEFetcherService {
     return this.http.delete(this.adresses.removeDashboardDevice(dashboardId, deviceid)).subscribe();
   }
 
-  deleteMetadata(id: string){
-    return this.http.delete(this.adresses.deleteMetadata(id)).subscribe();
+  /** Removes one metadata connector (the id of a Metadata row, not of its type). */
+  removeMetadata(id: string): Observable<unknown> {
+    return this.http.delete(this.adresses.deleteMetadata(id));
   }
 
   register(id: string, name: string): void {

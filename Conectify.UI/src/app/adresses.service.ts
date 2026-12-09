@@ -231,6 +231,21 @@ export class AdressesService {
     return this.automatizationURL + "rule/values";
   }
 
+  /** Host the app reaches the server on: the page's host, or the one from environment when the page runs on localhost. */
+  static serverHost(): string {
+    return new URL(AdressesService.replaceServerHost(environment.serverUrl)).hostname;
+  }
+
+  /**
+   * A link stored in metadata (e.g. "Source") with every "<server>" replaced by serverHost(),
+   * so "<server>:5010/api" opened from server.home becomes "http://server.home:5010/api".
+   * A link without a scheme gets "http://".
+   */
+  static resolveServerLink(link: string): string {
+    const resolved = link.trim().replace(/<server>/gi, AdressesService.serverHost());
+    return /^[a-z][a-z\d+.-]*:\/\//i.test(resolved) ? resolved : "http://" + resolved;
+  }
+
   static replaceServerHost(url: string): string {
   try {
     const currentHost = window.location.hostname;

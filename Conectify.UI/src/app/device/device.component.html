@@ -1,212 +1,205 @@
 <mat-drawer-container class="sidenav-container" autosize>
-  <!-- Sidenav that stays visible -->
-  <mat-drawer mode="side" opened #deviceDrawer>
+  <mat-drawer mode="side" opened #deviceDrawer class="device-drawer">
+    <mat-form-field appearance="fill" class="device-filter" subscriptSizing="dynamic">
+      <mat-icon matPrefix>search</mat-icon>
+      <input matInput placeholder="Filter" [(ngModel)]="deviceFilter" aria-label="Filter things">
+    </mat-form-field>
     <mat-nav-list>
-      @for (device of devices; track device) {
-        <mat-list-item (click)="selectDevice(device)">
-          <span [ngStyle]="{'color': getStatusColor(device.state)}"> o </span>
-          <span>{{ device.name }}</span>
-        </mat-list-item>
+      @for (d of filteredDevices; track d.id) {
+        <a mat-list-item [routerLink]="['/device', d.id]" [activated]="d.id === id">
+          <span class="device-item">
+            <span class="status-dot state-{{d.state}}" [matTooltip]="stateLabel(d.state)"></span>
+            <span class="device-item-name">{{ d.name }}</span>
+          </span>
+        </a>
+      } @empty {
+        <p class="muted drawer-empty">{{ devices.length ? 'Nothing matches the filter.' : 'No things.' }}</p>
       }
     </mat-nav-list>
   </mat-drawer>
 
   <mat-drawer-content>
-    <div #theContainer>
-      <button type="button" mat-button (click)="deviceDrawer.toggle()">
-        <mat-icon #icon aria-hidden="false" aria-label="Example home icon" fontIcon="keyboard_arrow_right"></mat-icon>
+    <div class="thing-header">
+      <button type="button" mat-icon-button (click)="deviceDrawer.toggle()" matTooltip="Show or hide the list" aria-label="Toggle list">
+        <mat-icon>{{ deviceDrawer.opened ? 'chevron_left' : 'chevron_right' }}</mat-icon>
       </button>
-      <h2>{{device?.name}}</h2>
-      <p>Overview page for device
-        {{device?.ipAdress}}
-      </p>
-      <br />
-      <mat-tab-group>
+      @if (device) {
+        <span class="status-dot state-{{device.state}}" [matTooltip]="stateLabel(device.state)"></span>
+        <h2>{{ device.name }}</h2>
+        @if (device.ipAdress) {
+          <span class="muted">{{ device.ipAdress }}</span>
+        }
+      } @else if (loading) {
+        <span class="muted">Loading…</span>
+      }
+    </div>
+    @if (loadError) {
+      <p class="status error">{{ loadError }}</p>
+    }
 
-        <mat-tab label="Sensors">
-          <div class="cube-grid">
-            @for (sensor of sensorCubes; track sensor) {
-              <app-sensor-cube [sensorInput]="sensor"></app-sensor-cube>
+    <mat-tab-group>
+      <mat-tab label="Sensors ({{ sensorCubes.length }})">
+        <div class="cube-grid">
+          @for (sensor of sensorCubes; track sensor.id[0]) {
+            <app-sensor-cube [sensorInput]="sensor"></app-sensor-cube>
+          } @empty {
+            <p class="muted">No sensors.</p>
+          }
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Actuators ({{ actuatorCubes.length }})">
+        <div class="cube-grid">
+          @for (actuator of actuatorCubes; track actuator.id) {
+            <app-actuator-cube [actuatorId]="actuator"></app-actuator-cube>
+          } @empty {
+            <p class="muted">No actuators.</p>
+          }
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Panel">
+        <ng-template matTabContent>
+          @if (panelUrl) {
+            <div class="panel-bar">
+              <span class="muted">{{ panelFromSource ? sourceName : 'Device IP' }}:</span>
+              <a [href]="panelLink" target="_blank" rel="noopener">{{ panelLink }}</a>
+              <mat-icon class="inline-icon">open_in_new</mat-icon>
+            </div>
+            <iframe [src]="panelUrl" class="panel-frame" allowfullscreen></iframe>
+          } @else if (!loading && device) {
+            <p class="muted">This thing has no IP address, so there is no panel to show.</p>
+          }
+          @if (!loading && device && !panelFromSource) {
+            <p class="hint">
+              To show another page here, add metadata <b>{{ sourceName }}</b> to the device with the link as string value,
+              e.g. <code>&lt;server&gt;:5010/</code>.
+              @if (!sourceTypeExists) {
+                Create metadata <b>{{ sourceName }}</b> on the Metadata page first.
+              }
+            </p>
+          }
+        </ng-template>
+      </mat-tab>
+
+      <mat-tab label="Metadata">
+        <div class="metadata-tab">
+          <form class="metadata-form" [formGroup]="form" (ngSubmit)="saveToSelected()">
+            <div class="form-fields">
+              <mat-form-field appearance="fill" class="field-type" subscriptSizing="dynamic">
+                <mat-label>Metadata</mat-label>
+                <mat-select formControlName="metadataId">
+                  @for (type of availableMetadata; track type.id) {
+                    <mat-option [value]="type.id">{{ type.name }}{{ type.exclusive ? ' (exclusive)' : '' }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="fill" class="field-number" subscriptSizing="dynamic">
+                <mat-label>Numeric value</mat-label>
+                <input matInput type="number" formControlName="numericValue">
+              </mat-form-field>
+              <mat-form-field appearance="fill" class="field-string" subscriptSizing="dynamic">
+                <mat-label>String value</mat-label>
+                <input matInput formControlName="stringValue">
+              </mat-form-field>
+              <mat-form-field appearance="fill" class="field-number" subscriptSizing="dynamic">
+                <mat-label>Unit</mat-label>
+                <input matInput formControlName="unit">
+              </mat-form-field>
+              <mat-form-field appearance="fill" class="field-number" subscriptSizing="dynamic">
+                <mat-label>Minimum</mat-label>
+                <input matInput type="number" formControlName="minVal">
+              </mat-form-field>
+              <mat-form-field appearance="fill" class="field-number" subscriptSizing="dynamic">
+                <mat-label>Maximum</mat-label>
+                <input matInput type="number" formControlName="maxVal">
+              </mat-form-field>
+            </div>
+
+            @if (isSourceSelected) {
+              <p class="hint">
+                The Panel tab opens this link instead of the device's IP. <code>&lt;server&gt;</code> is replaced by
+                the server's host (now <code>{{ serverHost }}</code>), so it opens <code>{{ sourcePreview }}</code>.
+              </p>
             }
-          </div>
-        </mat-tab>
-        @if (actuatorCubes.length >0) {
-          <mat-tab label="Actuators">
-            <div class="cube-grid">
-              @for (actuator of actuatorCubes; track actuator) {
-                @if (actuator.visible) {
-                  <app-actuator-cube [actuatorId]="actuator"></app-actuator-cube>
-                }
+
+            <div class="form-actions">
+              <button mat-flat-button color="primary" type="submit"
+                [disabled]="busy || form.invalid || selectedTargets.length === 0">
+                <mat-icon>playlist_add</mat-icon>
+                Save to {{ selectedTargets.length }} selected
+              </button>
+              <button mat-stroked-button type="button" (click)="removeFromSelected()"
+                [disabled]="busy || form.invalid || selectedTargets.length === 0">
+                <mat-icon>playlist_remove</mat-icon>
+                Remove from selected
+              </button>
+              <button mat-button type="button" (click)="clearForm()" [disabled]="busy">Clear values</button>
+              @if (busy) {
+                <span class="muted">Working…</span>
               }
             </div>
-          </mat-tab>
-        }
-        <mat-tab label="Panel" >
-          <iframe #deviceWebsite src="" style="border:none;" allowfullscreen height="800px" width="100%"></iframe>
-        </mat-tab>
-        <mat-tab label="Metadata">
-
-          <mat-form-field appearance="fill">
-            <mat-label>Name</mat-label>
-            <mat-select [formControl]="formControlObj" [compareWith]="compareCategoryObjects">
-              @for (metadata of avaliableMetadata; track metadata) {
-                <mat-option
-                [value]="metadata.id">{{metadata.name}}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-
-          <mat-form-field appearance="fill">
-            <mat-label>Numeric value</mat-label>
-            <input #numericValue matInput type="number" placeholder="0" value="{{selectedMetadata?.numericValue}}">
-          </mat-form-field>
-
-          <mat-form-field appearance="fill">
-            <mat-label>String value</mat-label>
-            <input #stringValue matInput placeholder="test" value="{{selectedMetadata?.stringValue}}">
-          </mat-form-field>
-
-          <mat-form-field appearance="fill">
-            <mat-label>Minimal value</mat-label>
-            <input #minValue matInput type="number" placeholder="0" value="{{selectedMetadata?.minVal}}">
-          </mat-form-field>
-
-          <mat-form-field appearance="fill">
-            <mat-label>Maximum value</mat-label>
-            <input #maxValue matInput type="number" placeholder="100" value="{{selectedMetadata?.maxVal}}">
-          </mat-form-field>
-          <span style="width: 20px;"></span>
-          <button mat-mini-fab color="primary" aria-label="Update metadata"
-            (click)="updateMetadata(numericValue.value, stringValue.value, minValue.value, maxValue.value)">
-            <mat-icon>play_arrow</mat-icon>
-          </button>
-
-          <mat-selection-list #metadata [multiple]="false" (selectionChange)="selChange($event)">
-            @for (metadata of metadatas; track metadata) {
-              <mat-list-option [value]="metadata.id">
-                <div>
-                  <mat-form-field appearance="fill" disabled="true">
-                    <mat-label>Name</mat-label>
-                    <input matInput disabled value="{{metadata.name}}">
-                  </mat-form-field>
-                  <mat-form-field appearance="fill">
-                    <mat-label>Value</mat-label>
-                    <input matInput disabled value="{{metadata.numericValue}} {{metadata.stringValue}}">
-                  </mat-form-field>
-                  <mat-form-field appearance="fill">
-                    <mat-label>Mininum</mat-label>
-                    <input matInput disabled value="{{metadata.minVal}}">
-                  </mat-form-field>
-                  <mat-form-field appearance="fill">
-                    <mat-label>Maximum</mat-label>
-                    <input matInput disabled value="{{metadata.maxVal}}">
-                  </mat-form-field>
-                  <button mat-mini-fab color="primary" aria-label="Update metadata"
-                    (click)="deleteMetadata(metadata.id)">
-                    <mat-icon>delete_forever</mat-icon>
-                  </button>
-                </div>
-              </mat-list-option>
+            @if (status) {
+              <p class="status" [class.error]="status.error">{{ status.text }}</p>
             }
-          </mat-selection-list>
-          <br />
-          <br />
-          <mat-divider></mat-divider>
-          <div mat-subheader>Actuators and sensors</div>
-          <br />
-          <br />
-          <mat-selection-list style="height:auto"  #actuatorMetadatas>
-            @for (actuator of actuatorWithMetadata; track actuator; let i = $index) {
-              <mat-list-option
-                [value]="actuator"
-                [attr.data-index]="i"
-                style="height:auto">
-                <div>
-                  <mat-list>
-                    <br />
-                    <div mat-subheader>
-                      <span matListItemTitle>{{actuator.actuator.name}} - {{actuator.actuator.id}}</span>
-                    </div>
-                    @for (metadata of actuator.metadatas; track metadata) {
-                      <mat-list-item style="height:auto">
-                        <div mat-line>
-                          <mat-form-field appearance="fill" disabled="true">
-                            <mat-label>Name</mat-label>
-                            <input matInput disabled value="{{metadata.name}}">
-                          </mat-form-field>
-                          <mat-form-field appearance="fill">
-                            <mat-label>Value</mat-label>
-                            <input matInput disabled
-                              value="{{metadata.numericValue}} {{metadata.stringValue}}">
-                          </mat-form-field>
-                          <mat-form-field appearance="fill">
-                            <mat-label>Mininum</mat-label>
-                            <input matInput disabled value="{{metadata.minVal}}">
-                          </mat-form-field>
-                          <mat-form-field appearance="fill">
-                            <mat-label>Maximum</mat-label>
-                            <input matInput disabled value="{{metadata.maxVal}}">
-                          </mat-form-field>
-                          <button mat-mini-fab color="primary" aria-label="Update metadata"
-                            (click)="deleteMetadata(metadata.id)">
-                            <mat-icon>delete_forever</mat-icon>
-                          </button>
-                        </div>
-                      </mat-list-item>
+          </form>
+
+          <div class="target-toolbar">
+            <mat-checkbox [checked]="allSelected" [indeterminate]="someSelected" (change)="toggleAll($event.checked)">
+              Select all
+            </mat-checkbox>
+            <span class="muted">Only:</span>
+            <button mat-button type="button" (click)="selectOnly('device')">Device</button>
+            @if (countOf('sensor')) {
+              <button mat-button type="button" (click)="selectOnly('sensor')">Sensors ({{ countOf('sensor') }})</button>
+            }
+            @if (countOf('actuator')) {
+              <button mat-button type="button" (click)="selectOnly('actuator')">Actuators ({{ countOf('actuator') }})</button>
+            }
+          </div>
+
+          <div class="target-list">
+            @for (target of targets; track target.kind + target.id) {
+              <div class="target-row" [class.selected]="target.selected" (click)="target.selected = !target.selected">
+                <mat-checkbox [checked]="target.selected" (click)="$event.stopPropagation()"
+                  (change)="target.selected = $event.checked" [attr.aria-label]="'Select ' + target.name"></mat-checkbox>
+                <div class="target-body">
+                  <div class="target-head">
+                    <mat-icon class="kind-icon" [matTooltip]="kindLabel[target.kind]">{{ kindIcon[target.kind] }}</mat-icon>
+                    <span class="target-name">{{ target.name }}</span>
+                    <span class="target-id">{{ target.id }}</span>
+                  </div>
+                  <div class="chips">
+                    @for (m of target.metadata; track m.id) {
+                      <span class="chip" (click)="edit(m); $event.stopPropagation()" matTooltip="Copy into the form">
+                        <b>{{ m.name }}</b>
+                        @if (describe(m)) {
+                          <span class="chip-value">{{ describe(m) }}</span>
+                        }
+                        <button type="button" class="chip-remove" (click)="removeOne(target, m); $event.stopPropagation()"
+                          [disabled]="busy" [attr.aria-label]="'Remove ' + m.name">
+                          <mat-icon>close</mat-icon>
+                        </button>
+                      </span>
                     }
-                  </mat-list>
-                </div>
-              </mat-list-option>
-            }
-          </mat-selection-list>
-
-          <mat-selection-list style="height:auto" #sensorMetadatas (selectionChange)="listSelectionChange($event)">
-            @for (sensor of sensorWithMetadata; track sensor; let i = $index) {
-              <mat-list-option
-                [value]="sensor"
-                [attr.data-index]="i"
-                style="height:auto">
-                <div>
-                  <mat-list>
-                    <br />
-                    <div mat-subheader>
-                      <span matListItemTitle>{{sensor.sensor.name}} - {{sensor.sensor.id}}</span>
-                    </div>
-                    @for (metadata of sensor.metadatas; track metadata) {
-                      <mat-list-item style="height:auto">
-                        <div mat-line>
-                          <mat-form-field appearance="fill" disabled="true">
-                            <mat-label>Name</mat-label>
-                            <input matInput disabled value="{{metadata.name}}">
-                          </mat-form-field>
-                          <mat-form-field appearance="fill">
-                            <mat-label>Value</mat-label>
-                            <input matInput disabled
-                              value="{{metadata.numericValue}} {{metadata.stringValue}}">
-                          </mat-form-field>
-                          <mat-form-field appearance="fill">
-                            <mat-label>Mininum</mat-label>
-                            <input matInput disabled value="{{metadata.minVal}}">
-                          </mat-form-field>
-                          <mat-form-field appearance="fill">
-                            <mat-label>Maximum</mat-label>
-                            <input matInput disabled value="{{metadata.maxVal}}">
-                          </mat-form-field>
-                          <button mat-mini-fab color="primary" aria-label="Update metadata"
-                            (click)="deleteMetadata(metadata.id)">
-                            <mat-icon>delete_forever</mat-icon>
-                          </button>
-                        </div>
-                      </mat-list-item>
+                    @for (m of target.inherited; track m.id) {
+                      <span class="chip inherited" (click)="$event.stopPropagation()" matTooltip="From the device, change it on the device row">
+                        <b>{{ m.name }}</b>
+                        @if (describe(m)) {
+                          <span class="chip-value">{{ describe(m) }}</span>
+                        }
+                      </span>
                     }
-                  </mat-list>
+                    @if (target.metadata.length === 0 && target.inherited.length === 0) {
+                      <span class="muted">No metadata</span>
+                    }
+                  </div>
                 </div>
-              </mat-list-option>
+              </div>
             }
-          </mat-selection-list>
-        </mat-tab>
-      </mat-tab-group>
-
-    </div>
+          </div>
+        </div>
+      </mat-tab>
+    </mat-tab-group>
   </mat-drawer-content>
 </mat-drawer-container>

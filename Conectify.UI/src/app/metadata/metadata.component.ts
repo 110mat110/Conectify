@@ -50,7 +50,7 @@ export class MetadataComponent implements OnInit {
 
   public selChange(e: MatSelectionListChange) {
     let selection = e.options[0].value;
-    this.selectedMetadata = this.metadatas.find(x => x.metadataId = selection);
+    this.selectedMetadata = this.metadatas.find(x => x.metadataId === selection);
     this.formControlObj?.setValue(this.selectedMetadata?.metadataId);
   }
 
