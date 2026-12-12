@@ -12,18 +12,27 @@ import { UiActuator } from 'src/models/UiActuator';
 })
 export class ActuatorOverviewComponent implements OnInit {
   public actuatorIds: {id: string, visible: boolean, preloaded?: UiActuator}[] = [];
+  public loaded = false;
+  public loadError = false;
 
-  constructor(private be: BEFetcherService, private messanger: MessagesService) { }
+  constructor(private be: BEFetcherService, private messenger: MessagesService) { }
 
   ngOnInit(): void {
     this.be.getUiActuators().subscribe({
       next: (actuators) => {
-        actuators.forEach(a => this.actuatorIds.push({ id: a.id, visible: true, preloaded: a }));
+        // Hidden actuators are left out right away instead of being created and then removed by their cube.
+        actuators.forEach(a => this.actuatorIds.push({ id: a.id, visible: a.visible, preloaded: a }));
+        this.loaded = true;
       },
       error: (err) => {
-        this.messanger.addMessage("Error!");
-        this.messanger.addMessage(JSON.stringify(err));
+        this.messenger.addMessage("Loading actuators failed: " + JSON.stringify(err));
+        this.loadError = true;
+        this.loaded = true;
       }
     });
+  }
+
+  get hasVisible(): boolean {
+    return this.actuatorIds.some(a => a.visible);
   }
 }

@@ -8,7 +8,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Logging.AddRemoteLogging();
 builder.Services.UseConectifyWebsocket<Configuration, DeviceData>();
-builder.Services.AddTransient<OccupancyService>();
+builder.Services.AddHostedService<OccupancyService>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -21,8 +21,5 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 await app.Services.ConnectToConectifyServer();
-
-var scraper = app.Services.GetRequiredService<OccupancyService>();
-await scraper.CheckForLiveDevices();
 
 app.Run();

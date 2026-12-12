@@ -47,13 +47,15 @@ public class DecisionRuleBehaviour(IServiceProvider serviceProvider) : IRuleBeha
             var pinputs = masterRule.Inputs.Where(x => x.Type == InputTypeEnum.Parameter).OrderBy(x => x.Index).ToList();
             var inputs = masterRule.Inputs.Where(x => x.Type == InputTypeEnum.Value).OrderBy(x => x.Index).ToList();
             var outputs = masterRule.Outputs.OrderBy(x => x.Index).ToList();
-            if(pinputs.Count != 2 || pinputs.Any(x => x.GetEvent(serviceProvider).Result is null))
+            var p1 = pinputs.Count > 0 ? await pinputs[0].GetEvent(serviceProvider) : null;
+            var p2 = pinputs.Count > 1 ? await pinputs[1].GetEvent(serviceProvider) : null;
+            if (pinputs.Count != 2 || p1 is null || p2 is null)
             {
-                logger.LogWarning("Not sufficient inputs. Count {Count} P1: {p1}, P2: {p2}", pinputs.Count, pinputs.FirstOrDefault()?.GetEvent(serviceProvider)?.Result, pinputs.Skip(1).FirstOrDefault()?.GetEvent(serviceProvider)?.Result);
+                logger.LogWarning("Not sufficient inputs. Count {Count} P1: {p1}, P2: {p2}", pinputs.Count, p1, p2);
                 return;
             }
 
-            if (ComputeValue(parameters.Rule, pinputs[0].GetEvent(serviceProvider).Result!.NumericValue, pinputs[1].GetEvent(serviceProvider).Result!.NumericValue))
+            if (ComputeValue(parameters.Rule, p1.NumericValue, p2.NumericValue))
             {
                 for (int i = 0; i < inputs.Count; i++)
                 {
@@ -65,10 +67,10 @@ public class DecisionRuleBehaviour(IServiceProvider serviceProvider) : IRuleBeha
 
                     var output = new AutomatisationEvent()
                     {
-                        Name = "Comparsion output",
-                        NumericValue = inputEvent!.NumericValue,
-                        StringValue = inputEvent!.StringValue,
-                        Unit = inputEvent!.Unit,
+                        Name = "Comparison output",
+                        NumericValue = inputEvent.NumericValue,
+                        StringValue = inputEvent.StringValue,
+                        Unit = inputEvent.Unit,
                         TimeCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                         SourceId = masterRule.Id
                     };
@@ -102,7 +104,6 @@ public class DecisionRuleBehaviour(IServiceProvider serviceProvider) : IRuleBeha
         }
 
         var ps = ruleDTO.Inputs.Where(x => x.Type == InputTypeEnum.Parameter).OrderBy(x => x.Index).ToList();
-
 
         if (ps.Count != 2)
         {

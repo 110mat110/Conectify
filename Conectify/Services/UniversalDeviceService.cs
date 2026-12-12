@@ -35,8 +35,7 @@ public abstract class UniversalDeviceService<TDbs, TApi>(ConectifyDb database, I
 
     private async Task NotifyAboutNewDevice(CancellationToken ct)
     {
-        using var client = httpProvider.HttpClient;
-        await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, configuration.HistoryService + "/api/device/reset"), ct);
+        using var response = await httpProvider.HttpClient.SendAsync(new HttpRequestMessage(HttpMethod.Get, configuration.HistoryService + "/api/device/reset"), ct);
     }
 
     public abstract Task<bool> TryAddUnknownDevice(Guid deviceId, Guid parentId = default, CancellationToken ct = default);
@@ -56,50 +55,66 @@ public abstract class UniversalDeviceService<TDbs, TApi>(ConectifyDb database, I
         return await database.Set<TDbs>().AsNoTracking().ProjectTo<TApi>(mapper).ToListAsync(ct);
     }
 
+    /// <summary>
+    /// Exclusive metadata: the item has at most one, which gets updated. Not exclusive: the item can have
+    /// more of them as long as their min-max ranges do not overlap - the one with the given id is updated
+    /// (that is how one is edited), otherwise a new one is added.
+    /// </summary>
+    /// <returns>False when the item or the metadata type does not exist, or the range overlaps another one.</returns>
     public async Task<bool> AddMetadata(ApiMetadataConnector apiModel, CancellationToken ct = default)
     {
-        if (await database.Set<TDbs>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == apiModel.DeviceId, cancellationToken: ct) is null || await database.Set<Metadata>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == apiModel.MetadataId, cancellationToken: ct) is null)
+        var metadataType = await database.Set<Metadata>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == apiModel.MetadataId, ct);
+        if (metadataType is null || await database.Set<TDbs>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == apiModel.DeviceId, ct) is null)
         {
             logger.LogWarning("Not found device or metadata for import");
             return false;
         }
 
-        var metada = await database.Set<Metadata>().FirstOrDefaultAsync(x => x.Id == apiModel.MetadataId, ct);
         var incomingMetadata = mapper.Map<MetadataConnector<TDbs>>(apiModel);
-        var existingMetadataList = await database.Set<MetadataConnector<TDbs>>().AsNoTracking().Where(x => x.Id == apiModel.Id || (x.MetadataId == apiModel.MetadataId && x.DeviceId == apiModel.DeviceId)).ToListAsync(cancellationToken: ct);
+        // Only this item's metadata of this type. The id alone used to be enough to match - and to overwrite
+        // a metadata of another item that happened to be sent with it.
+        var existingMetadataList = await database.Set<MetadataConnector<TDbs>>()
+            .Where(x => x.MetadataId == apiModel.MetadataId && x.DeviceId == apiModel.DeviceId)
+            .ToListAsync(ct);
 
-        if (existingMetadataList.Count > 0 && metada?.Exclusive is false)
+        var target = metadataType.Exclusive
+            ? existingMetadataList.FirstOrDefault()
+            : existingMetadataList.FirstOrDefault(x => apiModel.Id != Guid.Empty && x.Id == apiModel.Id);
+
+        // The one being edited does not count - it used to, so a non-exclusive metadata could not be edited at all.
+        if (!metadataType.Exclusive && existingMetadataList.Any(range => range != target && Overlaps(range, incomingMetadata)))
         {
-            if (existingMetadataList.Any(range =>
-            (incomingMetadata.MinVal ?? int.MinValue) <= (range.MaxVal ?? int.MaxValue) &&
-            (incomingMetadata.MaxVal ?? int.MaxValue) >= (range.MinVal ?? int.MinValue)))
+            return false;
+        }
+
+        if (target is null)
+        {
+            // A new one never takes over the id it was sent with when that id is already taken.
+            if (incomingMetadata.Id == Guid.Empty || await database.Set<MetadataConnector<TDbs>>().AnyAsync(x => x.Id == incomingMetadata.Id, ct))
             {
-                return false;
+                incomingMetadata.Id = Guid.NewGuid();
             }
 
             await database.AddAsync(incomingMetadata, ct);
         }
-        else if (existingMetadataList is null || existingMetadataList.Count == 0 || metada?.Exclusive is false)
-        {
-            await database.AddAsync(incomingMetadata, ct);
-        }
         else
         {
-            var existingMetadata = existingMetadataList.First();
-            existingMetadata.NumericValue = incomingMetadata.NumericValue;
-            existingMetadata.Unit = incomingMetadata.Unit;
-            existingMetadata.StringValue = incomingMetadata.StringValue;
-            existingMetadata.MinVal = incomingMetadata.MinVal;
-            existingMetadata.MaxVal = incomingMetadata.MaxVal;
-            existingMetadata.TypeValue = incomingMetadata.TypeValue;
-
-            database.Update(existingMetadata);
+            target.NumericValue = incomingMetadata.NumericValue;
+            target.Unit = incomingMetadata.Unit;
+            target.StringValue = incomingMetadata.StringValue;
+            target.MinVal = incomingMetadata.MinVal;
+            target.MaxVal = incomingMetadata.MaxVal;
+            target.TypeValue = incomingMetadata.TypeValue;
         }
 
         await database.SaveChangesAsync(ct);
 
         return true;
     }
+
+    private static bool Overlaps(MetadataConnector<TDbs> range, MetadataConnector<TDbs> other) =>
+        (other.MinVal ?? int.MinValue) <= (range.MaxVal ?? int.MaxValue) &&
+        (other.MaxVal ?? int.MaxValue) >= (range.MinVal ?? int.MinValue);
 
     public virtual async Task<IEnumerable<ApiMetadata>> GetMetadata(Guid deviceId, CancellationToken ct = default)
     {

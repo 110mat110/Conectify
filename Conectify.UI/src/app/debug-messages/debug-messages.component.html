@@ -1,8 +1,0 @@
-@if (messanger.allMessages.length) {
-  <div>
-    <button (click)="messanger.clear()">Clear</button>
-    @for (message of messanger.allMessages; track message) {
-      <div>{{message}}</div>
-    }
-  </div>
-}

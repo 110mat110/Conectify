@@ -11,7 +11,7 @@ import { ValueInitRule } from 'src/models/Automatization/ValueInitRule';
 import { AndRule } from 'src/models/Automatization/AndRule';
 import { EditRule } from 'src/models/Automatization/EditRule';
 import { BefetchAutomatizationService } from '../befetch-automatization.service';
-import { BehaviourMenuItem, MinMaxDef } from 'src/models/Automatization/BehaviourMenuItem';
+import { BehaviourMenuItem } from 'src/models/Automatization/BehaviourMenuItem';
 import { DelayRule } from 'src/models/Automatization/DelayRule';
 import { HttpCallRule } from 'src/models/Automatization/HttpCallRule';
 import { PortRule } from 'src/models/Automatization/PortRule';
@@ -159,12 +159,4 @@ export class AutomatizationEditComponent {
       return input.item1 === inputNumber});
     return input?.item2?.max ?? -1; // Return max if found, otherwise -1
   };
-
-  getIsArray(i: [number, MinMaxDef]) : boolean{
-    var res = Array.isArray(i);
-
-    console.log(res);
-
-    return res;
-  }
 }

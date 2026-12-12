@@ -13,7 +13,15 @@ public class ConfigurationBase
     public string WebsocketUrl { get; set; } = string.Empty;
     public string ServerUrl { get; set; } = string.Empty;
 
-    public Guid DeviceId { get; set; } = Guid.NewGuid();
+    /// <summary>
+    /// Has to be configured - it is how the server knows the service between restarts. Without it
+    /// the service at least uses one id for its whole run: configurations are transient, and a new
+    /// random id for each of them made the websocket connect under one id and the watchdog probe
+    /// another, which never came back.
+    /// </summary>
+    public Guid DeviceId { get; set; } = FallbackDeviceId;
+
+    private static readonly Guid FallbackDeviceId = Guid.NewGuid();
 
     /// <summary>Settings of the connection watchdog, bound from the "Watchdog" section.</summary>
     public WatchdogConfiguration Watchdog { get; set; } = new();

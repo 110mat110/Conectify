@@ -53,7 +53,7 @@ public class DecisionRuleBehaviourTests
 
         Assert.NotNull(output.Event);
         Assert.Equal(123, output.Event!.NumericValue);
-        Assert.Equal("Comparsion output", output.Event.Name);
+        Assert.Equal("Comparison output", output.Event.Name);
     }
 
     [Fact]

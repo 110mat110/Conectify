@@ -1,14 +1,12 @@
-@if (actuatorIds) {
-  <div class="cube-grid">
-    @for (actuator of actuatorIds; track actuator) {
-      @if (actuator.visible) {
-        <app-actuator-cube [actuatorId]="actuator"></app-actuator-cube>
-      }
+<div class="cube-grid">
+  @for (actuator of actuatorIds; track actuator.id) {
+    @if (actuator.visible) {
+      <app-actuator-cube [actuatorId]="actuator"></app-actuator-cube>
     }
-  </div>
-}
-@if (!actuatorIds) {
-  <div style="padding: 24px; color: var(--color-text-muted);">
-    No actuators found.
+  }
+</div>
+@if (loaded && !hasVisible) {
+  <div class="empty-state">
+    {{ loadError ? 'Could not load actuators.' : 'No actuators found.' }}
   </div>
 }

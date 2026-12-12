@@ -25,6 +25,9 @@ public interface IPipelineService
 
 public class PipelineService(ConectifyDb conectifyDb, ISubscribersCache subscribersCache, IWebSocketService webSocketService, IMapper mapper, ILogger<PipelineService> logger, IMeterFactory meterFactory) : IPipelineService
 {
+    private readonly Histogram<double> resendDuration = meterFactory.Create("CustomMeters")
+        .CreateHistogram<double>("PipelineService_ResendEventToSubscribers_Duration", "ms", "Duration of ResendEventToSubscribers in milliseconds");
+
     public async Task SetPreference(Guid deviceId, IEnumerable<ApiPreference> apiPreferences, CancellationToken ct = default)
     {
         var device = await conectifyDb
@@ -39,7 +42,6 @@ public class PipelineService(ConectifyDb conectifyDb, ISubscribersCache subscrib
         {
             preference.SubscriberId = deviceId;
         }
-        ;
 
         var filteredPreferences = preferences
             .Where(newPref => !device.Preferences.Any(existingPref =>
@@ -47,8 +49,7 @@ public class PipelineService(ConectifyDb conectifyDb, ISubscribersCache subscrib
                 existingPref.EventType == newPref.EventType))
             .ToList();
 
-
-        device.Preferences.Concat(filteredPreferences);
+        // Adding them puts them into device.Preferences too (EF fixes up the navigation).
         await conectifyDb.AddRangeAsync(filteredPreferences, ct);
         device.SubscribeToAll = device.Preferences.Any(x => x.EventType == Constants.Events.All);
         conectifyDb.Update(device);
@@ -93,9 +94,7 @@ public class PipelineService(ConectifyDb conectifyDb, ISubscribersCache subscrib
             }));
         }, evnt.Id, "Resending to subscribers");
         sw.Stop();
-        var meter = meterFactory.Create("CustomMeters");
-        var histogram = meter.CreateHistogram<double>("PipelineService_ResendEventToSubscribers_Duration", "ms", "Duration of ResendEventToSubscribers in milliseconds");
-        histogram.Record(sw.Elapsed.TotalMilliseconds);
+        resendDuration.Record(sw.Elapsed.TotalMilliseconds);
     }
 
     private async Task<IEnumerable<Guid>> GetTargetsForEvent(Event evnt)

@@ -36,6 +36,6 @@ public class CallLinkRuleBehaviorTests
         await behaviour.SetParameters(rule, CancellationToken.None);
 
         Assert.Equal($"Call {httpUrl}", rule.Name);
-        Assert.Equal($"Will call  {httpUrl}", rule.Description);
+        Assert.Equal($"Will call {httpUrl}", rule.Description);
     }
 }

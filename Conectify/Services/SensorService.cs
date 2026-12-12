@@ -31,7 +31,7 @@ public class SensorService(ConectifyDb database, IMapper mapper, IDeviceService 
             return false;
         }
 
-        logger.LogError("There is not sensor in dbs with id {sensorId}", sensorId);
+        logger.LogWarning("Unknown sensor {SensorId} - adding it as not known yet", sensorId);
         await deviceService.TryAddUnknownDevice(deviceId, deviceId, ct);
 
         var sensor = new Sensor()

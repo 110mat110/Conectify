@@ -1,12 +1,11 @@
-<!-- <span class="toolbar"> -->
-<mat-toolbar >
+<mat-toolbar>
   <div style="width: 20px;"></div>
   <h1> Conectify </h1>
 
   <div style="width: 20px;"></div>
   <div class="hide-lt-md">
     <span class="buttonBar" >
-      @if (showDasboard) {
+      @if (showDashboard) {
         <button class="navbar-button" routerLink="/dashboard" routerLinkActive="active">Dashboard</button>
       }
       <button class="navbar-button" routerLink="/sensors" routerLinkActive="active">Sensors</button>
@@ -21,7 +20,7 @@
     <mat-icon>menu</mat-icon>
   </button>
   <mat-menu #menu="matMenu">
-    @if (showDasboard) {
+    @if (showDashboard) {
       <button class="navbar-button" routerLink="/dashboard" routerLinkActive="active">Dashboard</button>
     }
     <button class="navbar-button" routerLink="/sensors" routerLinkActive="active">Sensors</button>

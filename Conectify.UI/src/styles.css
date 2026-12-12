@@ -520,3 +520,9 @@ input[type=number] {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+/* Text shown where a list has nothing to show (nothing loaded, or loading failed) */
+.empty-state {
+  padding: 24px;
+  color: var(--color-text-muted);
+}

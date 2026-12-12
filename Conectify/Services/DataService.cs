@@ -15,6 +15,9 @@ public interface IDataService
 
 public class DataService(ILogger<DataService> logger, ConectifyDb database, IPipelineService pipelineService, IDeviceService deviceService, ISensorService sensorService, IMeterFactory meterFactory) : IDataService
 {
+    private readonly Histogram<double> validateDuration = meterFactory.Create("CustomMeters").CreateHistogram<double>("validate_device", "ms");
+    private readonly Histogram<double> saveDuration = meterFactory.Create("CustomMeters").CreateHistogram<double>("saving_new_to_db", "ms");
+
     public async Task InsertJsonModel(string rawJson, Guid deviceId, CancellationToken ct = default)
     {
         try
@@ -31,9 +34,7 @@ public class DataService(ILogger<DataService> logger, ConectifyDb database, IPip
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Exception catched when working with devices");
-            logger.LogInformation("{message}", ex.Message);
-            logger.LogDebug("{stack}", ex.StackTrace);
+            logger.LogError(ex, "Could not process incoming event from device {DeviceId}", deviceId);
             database.ChangeTracker.Clear();
         }
     }
@@ -53,7 +54,9 @@ public class DataService(ILogger<DataService> logger, ConectifyDb database, IPip
         }
         catch (Exception ex)
         {
-            logger.LogError("{Message}", ex.Message);
+            logger.LogError(ex, "Could not process event {EventId} from device {DeviceId}", e.Id, deviceId);
+            // An event that failed to save must not stay tracked and fail the next save too.
+            database.ChangeTracker.Clear();
         }
     }
 
@@ -84,9 +87,7 @@ public class DataService(ILogger<DataService> logger, ConectifyDb database, IPip
         }, evnt.Id, "Processing and validating Event");
 
         sw.Stop();
-        var meter = meterFactory.Create("CustomMeters");
-        var counter = meter.CreateHistogram<double>("validate_device", "ms");
-        counter.Record(sw.Elapsed.TotalMilliseconds);
+        validateDuration.Record(sw.Elapsed.TotalMilliseconds);
 
         return true;
     }
@@ -104,8 +105,6 @@ public class DataService(ILogger<DataService> logger, ConectifyDb database, IPip
         }, mapedEntity.Id, "Saving event to DB");
 
         sw.Stop();
-        var meter = meterFactory.Create("CustomMeters");
-        var counter = meter.CreateHistogram<double>("saving_new_to_db", "ms");
-        counter.Record(sw.Elapsed.TotalMilliseconds);
+        saveDuration.Record(sw.Elapsed.TotalMilliseconds);
     }
 }

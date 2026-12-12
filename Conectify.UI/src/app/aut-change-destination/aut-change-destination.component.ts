@@ -26,7 +26,6 @@ export class AutChangeDestinationComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    console.warn("Change dest rule init")
   }
 
   closeOverlay(){

@@ -1,14 +1,12 @@
-@if (sensors) {
-  <div class="cube-grid">
-    @for (sensor of sensors; track sensor) {
-      @if (sensor.visible) {
-        <app-sensor-cube [sensorInput]="sensor"></app-sensor-cube>
-      }
+<div class="cube-grid">
+  @for (sensor of sensors; track sensor) {
+    @if (sensor.visible) {
+      <app-sensor-cube [sensorInput]="sensor"></app-sensor-cube>
     }
-  </div>
-}
-@if (!sensors) {
-  <div style="padding: 24px; color: var(--color-text-muted);">
-    No sensors found.
+  }
+</div>
+@if (loaded && !hasVisible) {
+  <div class="empty-state">
+    {{ loadError ? 'Could not load sensors.' : 'No sensors found.' }}
   </div>
 }

@@ -73,7 +73,7 @@ app-automatization-component {
 
 .grid-item.cdk-drag-placeholder {
   opacity: 0.3;
-  background: var(--color-surface, #eee);
+  background: var(--color-bg-elevated);
 }
 
 .grid-item.cdk-drag-animating {
@@ -90,7 +90,7 @@ app-automatization-component {
   left: 4px;
   z-index: 10;
   cursor: grab;
-  color: var(--color-text-secondary, #888);
+  color: var(--color-text-secondary);
   display: flex;
   align-items: center;
 }

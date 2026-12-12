@@ -12,21 +12,14 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Logging.AddRemoteLogging();
 builder.Services.UseConectifyWebsocket<Configuration, DeviceData>();
-builder.Services.AddSingleton<IMQTTSender, MQTTSender>();
-builder.Services.AddSingleton<MqttService>();
+// A hosted service: started and stopped with the app, reconnects to the broker on its own.
+builder.Services.AddHostedService<MqttService>();
 builder.Services.AddTransient<IValueService, ValueService>();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
 await app.Services.ConnectToConectifyServer();
-app.Services.GetRequiredService<IServicesWebsocketClient>().OnIncomingEvent += OnEvent;
-async void OnEvent(Conectify.Database.Models.Values.Event evnt)
-{
-}
-
-var mqttSevice = app.Services.GetRequiredService<MqttService>();
-_ = mqttSevice.StartAsync(default); // runs in the background, startup does not wait for it
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

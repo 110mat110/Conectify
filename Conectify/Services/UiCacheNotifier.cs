@@ -28,8 +28,7 @@ public class UiCacheNotifier(Configuration configuration, IHttpFactory httpProvi
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(Timeout);
 
-            using var client = httpProvider.HttpClient;
-            var response = await client.PostAsync(configuration.UiService.TrimEnd('/') + "/api/ui/refresh", null, timeout.Token);
+            using var response = await httpProvider.HttpClient.PostAsync(configuration.UiService.TrimEnd('/') + "/api/ui/refresh", null, timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("UI service refused the metadata refresh: {status}", response.StatusCode);

@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using Conectify.Shared.Library.Mapping;
+﻿using Conectify.Shared.Library.Mapping;
 using Conectify.Services.Automatization.Database;
 using Conectify.Services.Automatization.Models.Database;
 using Conectify.Services.Automatization.Models.DTO;
@@ -44,12 +43,18 @@ public class AutomatizationCache : IAutomatizationCache
     private readonly IServiceProvider services;
     private readonly IMapper mapper;
     private readonly ILogger<AutomatizationCache>? logger;
-    private IDictionary<Guid, RuleDTO> cache = new Dictionary<Guid, RuleDTO>();
+    // Read by every incoming event while the API adds and reloads rules. Copy-on-write: a published dictionary is
+    // never changed again, so readers need no lock, and changes are made on a copy under cacheWriteLock.
+    // A plain Dictionary on purpose: it keeps the insertion order, and events spread to the next rules in this order
+    // (a value input is refreshed before the trigger that runs the rule) - a ConcurrentDictionary would shuffle it.
+    private volatile Dictionary<Guid, RuleDTO> cache = [];
+    private readonly object cacheWriteLock = new();
     private List<Tuple<Guid, Guid>> connections = [];
     private DateTime lastReload;
     private readonly TimeSpan cacheLongevity = new(0, 10, 0);
 
-    private bool reloading = false;
+    // 1 while a full reload runs; changed atomically, two callers may check it at once.
+    private int reloading;
 
     public event Action? RulesChanged;
 
@@ -82,13 +87,13 @@ public class AutomatizationCache : IAutomatizationCache
     public async Task<IEnumerable<RuleDTO>> GetRulesForSourceAsync(Guid sourceId, CancellationToken ct = default)
     {
         await ReloadIfNeeded();
-        return cache.Where(x => x.Value.SourceSensorId == sourceId).Select(x => x.Value);
+        return cache.Values.Where(x => x.SourceSensorId == sourceId).ToList();
     }
 
     public async Task<IEnumerable<RuleDTO>> GetRulesByTypeIdAsync(Guid ruleTypeId)
     {
         await ReloadIfNeeded();
-        return cache.Where(x => x.Value.RuleTypeId == ruleTypeId).Select(x => x.Value);
+        return cache.Values.Where(x => x.RuleTypeId == ruleTypeId).ToList();
     }
 
     public async Task<Guid> AddNewRule(Rule rule, CancellationToken cancellationToken)
@@ -101,7 +106,7 @@ public class AutomatizationCache : IAutomatizationCache
         var dto = ToDto(rule);
         await dto.InitializeAsync(services, null);
 
-        cache.TryAdd(dto.Id, dto);
+        UpdateCache(copy => copy.TryAdd(dto.Id, dto));
         RulesChanged?.Invoke();
         return rule.Id;
     }
@@ -143,7 +148,7 @@ public class AutomatizationCache : IAutomatizationCache
 
         if (rule is null)
         {
-            cache.Remove(id);
+            UpdateCache(copy => copy.Remove(id));
             RulesChanged?.Invoke();
             return;
         }
@@ -152,30 +157,40 @@ public class AutomatizationCache : IAutomatizationCache
         cache.TryGetValue(id, out var oldDto);
         await dto.InitializeAsync(services, oldDto);
 
-        cache.Remove(id);
-        cache.Add(dto.Id, dto);
+        // Replaced in one step and in its place - removed and added again, an event in between found no rule.
+        UpdateCache(copy => copy[dto.Id] = dto);
         RulesChanged?.Invoke();
     }
 
     public Task LoadAsync() => Reload();
 
+    /// <summary>Changes a copy of the cache and publishes it; never awaits, the lock is held only for the copy.</summary>
+    private void UpdateCache(Action<Dictionary<Guid, RuleDTO>> change)
+    {
+        lock (cacheWriteLock)
+        {
+            var copy = new Dictionary<Guid, RuleDTO>(cache);
+            change(copy);
+            cache = copy;
+        }
+    }
+
     private async Task Reload()
     {
         // Rules being initialized read the cache, that must not start another reload.
-        if (reloading) return;
-        reloading = true;
+        if (Interlocked.Exchange(ref reloading, 1) == 1) return;
 
         try
         {
-            Debug.WriteLine("Reloading");
+            logger?.LogDebug("Reloading rules and connections");
             await ReloadRules();
             await ReloadConnections();
-            Debug.WriteLine("Done reloading");
+            logger?.LogDebug("Rules and connections reloaded");
         }
         finally
         {
             // A failed reload left this set for good, the cache then never loaded again.
-            reloading = false;
+            Volatile.Write(ref reloading, 0);
         }
     }
 
@@ -188,14 +203,13 @@ public class AutomatizationCache : IAutomatizationCache
     public async Task<OutputPointDTO?> GetOutputPointById(Guid sourceId)
     {
         await ReloadIfNeeded();
-        var ids = cache.Values.SelectMany(x => x.Outputs.Select(o => o.Id)).ToList();
         return cache.Values.SelectMany(x => x.Outputs).FirstOrDefault(x => x.Id == sourceId);
     }
 
     public async Task<InputPointDTO?> GetInputPointById(Guid destinationId)
     {
         await ReloadIfNeeded();
-        return cache.SelectMany(x => x.Value.Inputs).FirstOrDefault(x => x.Id == destinationId);
+        return cache.Values.SelectMany(x => x.Inputs).FirstOrDefault(x => x.Id == destinationId);
     }
 
     public async Task<IEnumerable<InputPointDTO>> GetNextInputs(Guid outputId)
@@ -204,7 +218,7 @@ public class AutomatizationCache : IAutomatizationCache
 
         var inputIds = connections.Where(x => x.Item1 == outputId).Select(x => x.Item2).ToList();
 
-        return cache.SelectMany(x => x.Value.Inputs).Where(x => inputIds.Contains(x.Id));
+        return cache.Values.SelectMany(x => x.Inputs).Where(x => inputIds.Contains(x.Id)).ToList();
     }
 
     public async Task<IEnumerable<OutputPointDTO>> GetPreviousOutputs(Guid inputId)
@@ -213,8 +227,7 @@ public class AutomatizationCache : IAutomatizationCache
 
         var outputIds = connections.Where(x => x.Item2 == inputId).Select(x => x.Item1).ToList();
 
-        return cache.SelectMany(x => x.Value.Outputs).Where(x => outputIds.Contains(x.Id));
-
+        return cache.Values.SelectMany(x => x.Outputs).Where(x => outputIds.Contains(x.Id)).ToList();
     }
 
     public bool ConnectionExist(Guid sourceId, Guid destinationId)
@@ -256,7 +269,10 @@ public class AutomatizationCache : IAutomatizationCache
         }
 
         // Swapped, not cleared: whoever still reads the old dictionary may finish with it.
-        cache = tempcache;
+        lock (cacheWriteLock)
+        {
+            cache = tempcache;
+        }
         lastReload = DateTime.UtcNow;
         RulesChanged?.Invoke();
     }

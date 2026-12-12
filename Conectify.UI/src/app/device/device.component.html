@@ -1,12 +1,12 @@
 <mat-drawer-container class="sidenav-container" autosize>
-  <mat-drawer mode="side" opened #deviceDrawer class="device-drawer">
+  <mat-drawer [mode]="narrow ? 'over' : 'side'" [opened]="!narrow" #deviceDrawer class="device-drawer">
     <mat-form-field appearance="fill" class="device-filter" subscriptSizing="dynamic">
       <mat-icon matPrefix>search</mat-icon>
       <input matInput placeholder="Filter" [(ngModel)]="deviceFilter" aria-label="Filter things">
     </mat-form-field>
     <mat-nav-list>
       @for (d of filteredDevices; track d.id) {
-        <a mat-list-item [routerLink]="['/device', d.id]" [activated]="d.id === id">
+        <a mat-list-item [routerLink]="['/device', d.id]" [activated]="d.id === id" (click)="narrow && deviceDrawer.close()">
           <span class="device-item">
             <span class="status-dot state-{{d.state}}" [matTooltip]="stateLabel(d.state)"></span>
             <span class="device-item-name">{{ d.name }}</span>
@@ -171,7 +171,8 @@
                   </div>
                   <div class="chips">
                     @for (m of target.metadata; track m.id) {
-                      <span class="chip" (click)="edit(m); $event.stopPropagation()" matTooltip="Copy into the form">
+                      <span class="chip" [class.editing]="m.id === editingId" (click)="edit(target, m); $event.stopPropagation()"
+                        matTooltip="Edit - copies it into the form and selects this row">
                         <b>{{ m.name }}</b>
                         @if (describe(m)) {
                           <span class="chip-value">{{ describe(m) }}</span>

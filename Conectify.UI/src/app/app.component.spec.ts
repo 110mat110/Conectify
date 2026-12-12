@@ -12,8 +12,9 @@ describe('AppComponent', () => {
     expect(fixture.componentInstance).toBeTruthy();
   });
 
-  it(`should have as title 'Conectify'`, () => {
+  it(`should show 'Conectify' in the toolbar`, () => {
     const fixture = TestBed.createComponent(AppComponent);
-    expect(fixture.componentInstance.title).toEqual('Conectify');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('mat-toolbar h1')?.textContent?.trim()).toEqual('Conectify');
   });
 });

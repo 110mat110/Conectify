@@ -16,6 +16,10 @@ public class AutomatizationService(IAutomatizationCache automatizationCache,
                              IMeterFactory meterFactory,
                              ILogger<AutomatizationService> logger) : IAutomatizationService
 {
+    private readonly Histogram<double> allRulesProcessingTime = meterFactory.Create("CustomMeters").CreateHistogram<double>("All_Rules_Processing_Time", "ms");
+    // One instrument tagged with the source, not a new instrument for every source id.
+    private readonly Histogram<double> ruleProcessingTime = meterFactory.Create("CustomMeters").CreateHistogram<double>("Rule_Processing_Time", "ms");
+
     public void StartServiceAsync()
     {
         logger.LogInformation("AutomatizationService starting");
@@ -29,7 +33,20 @@ public class AutomatizationService(IAutomatizationCache automatizationCache,
         logger.LogInformation("AutomatizationService started");
     }
 
+    // async void (an event handler): an exception that escaped here would end the whole process.
     private async void WebsocketClient_OnIncomingEvent(Event evnt)
+    {
+        try
+        {
+            await ProcessEvent(evnt);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Processing of event {EventId} failed", evnt.Id);
+        }
+    }
+
+    private async Task ProcessEvent(Event evnt)
     {
         string name = string.Empty;
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -60,10 +77,7 @@ public class AutomatizationService(IAutomatizationCache automatizationCache,
         }, evnt.Id, "Rule processing");
 
         sw.Stop();
-        var meter = meterFactory.Create("CustomMeters");
-        var allRulesHistogram = meter.CreateHistogram<double>("All_Rules_Processing_Time", "ms");
-        allRulesHistogram.Record(sw.Elapsed.TotalMilliseconds);
-        var specificRuleHistogram = meter.CreateHistogram<double>(name +"_Rule_Processing_Time", "ms");
-        specificRuleHistogram.Record(sw.Elapsed.TotalMilliseconds);
+        allRulesProcessingTime.Record(sw.Elapsed.TotalMilliseconds);
+        ruleProcessingTime.Record(sw.Elapsed.TotalMilliseconds, new KeyValuePair<string, object?>("source", name));
     }
 }

@@ -32,9 +32,17 @@ public class DeviceStatusService : IDeviceStatusService, IDisposable
         aTimer.Enabled = true;
     }
 
+    // async void: an exception that escaped here would end the whole process.
     private async void OnTimedEvent(object? sender, ElapsedEventArgs e)
     {
-        await CheckIfAlive();
+        try
+        {
+            await CheckIfAlive();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "CheckIfAlive failed");
+        }
     }
 
     public async Task CheckIfAlive()
@@ -58,7 +66,7 @@ public class DeviceStatusService : IDeviceStatusService, IDisposable
                 StringValue = string.Empty
             };
 
-            using var scope = serviceScopeFactory.CreateAsyncScope();
+            await using var scope = serviceScopeFactory.CreateAsyncScope();
 
             var dataService = scope.ServiceProvider.GetRequiredService<IDataService>();
 

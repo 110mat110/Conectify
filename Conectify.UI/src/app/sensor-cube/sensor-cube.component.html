@@ -1,8 +1,9 @@
 @if (!compact) {
   @if (sensorInput?.id?.length === 1) {
     <div class="cube" (click)="onClick()" [style.border]="'1px solid ' + accentColor">
+      <!-- The click must not reach the cube as well, it would open the history over the device page -->
       @if (device) {
-        <button class="source-button" (click)="SourceClick()"> <mat-icon>device_hub</mat-icon> </button>
+        <button class="source-button" (click)="$event.stopPropagation(); SourceClick()" aria-label="Device"> <mat-icon>device_hub</mat-icon> </button>
       }
       <div class="cube-header">
         @if (showName) {
@@ -22,7 +23,7 @@
           @if (val.name) {
             <span class="value-label">{{val.name}}</span>
           }
-          @if ((val.numericValue ?? -1) >= 0) {
+          @if (val.numericValue != null) {
             <span class="value-chip">{{val.numericValue}} {{val.unit}}</span>
           }
           @if (val.stringValue) {
@@ -40,7 +41,7 @@
   @if (sensorInput?.id?.length! > 1) {
     <div class="cube">
       @if (device) {
-        <button class="source-button" (click)="SourceClick()"> <mat-icon>device_hub</mat-icon> </button>
+        <button class="source-button" (click)="SourceClick()" aria-label="Device"> <mat-icon>device_hub</mat-icon> </button>
       }
       @if (showName) {
         <div class="cube-title">
@@ -48,11 +49,11 @@
         </div>
       }
       <div class="sensor-list">
-        @for (s of sensors; track s) {
+        @for (s of sensors; track s.id) {
           <div class="sensor-row">
-            <div class="sensor-name">{{ s?.latestVal?.name }}</div>
+            <div class="sensor-name">{{ s.latestVal?.name || s.sensor.name }}</div>
             <div class="sensor-value">
-              {{ s?.latestVal?.numericValue }} {{ s?.latestVal?.unit }}
+              {{ s.latestVal?.numericValue ?? s.latestVal?.stringValue }} {{ s.latestVal?.unit }}
             </div>
           </div>
         }
@@ -93,7 +94,7 @@
         <div class="radial-panel">
           <div class="radial-panel-title">{{ displayName }}</div>
           @if (sensors.length > 1) {
-            @for (s of sensors; track s) {
+            @for (s of sensors; track s.id) {
               <div class="radial-row">
                 <span>{{ s.latestVal?.name || s.sensor.name }}</span>
                 <b>{{ s.latestVal?.numericValue ?? s.latestVal?.stringValue }} {{ s.latestVal?.unit }}</b>

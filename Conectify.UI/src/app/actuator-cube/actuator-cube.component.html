@@ -1,7 +1,7 @@
 @if (!compact) {
   <div class="cube" (click)="cubeClick()">
     @if (device) {
-      <button class="source-button" (click)="SourceClick()"> <mat-icon>device_hub</mat-icon> </button>
+      <button class="source-button" (click)="$event.stopPropagation(); SourceClick()" aria-label="Device"> <mat-icon>device_hub</mat-icon> </button>
     }
     @if (actuator) {
       <div class="cube-header">
@@ -21,12 +21,12 @@
         <app-metadata-icons [metadatas]="icons"></app-metadata-icons>
       </div>
     }
-    @if (latestVal && iotype != 3 && iotype != 5) {
+    @if (latestVal && iotype !== IOType.Color && iotype !== IOType.Cover) {
       <div class="cube-value">
         @if (latestVal.name) {
           <span class="value-label">{{latestVal.name}}</span>
         }
-        @if ((latestVal.numericValue ?? -1) >= 0) {
+        @if (latestVal.numericValue != null) {
           <span class="value-chip">{{latestVal.numericValue}} {{latestVal.unit}}</span>
         }
         @if (latestVal.stringValue) {
@@ -34,8 +34,8 @@
         }
       </div>
     }
-    <!-- iotype -1: String + Numeric input with SEND -->
-    @if (iotype===-1) {
+    <!-- Undefined: String + Numeric input with SEND -->
+    @if (iotype === IOType.Undefined) {
       <div class="iotype-container">
         <div class="iotype-controls">
           <mat-form-field class="string-input">
@@ -52,8 +52,8 @@
         </div>
       </div>
     }
-    <!-- iotype 0: Slider + ON/OFF -->
-    @if (iotype===0) {
+    <!-- Linear: Slider + ON/OFF -->
+    @if (iotype === IOType.Linear) {
       <div class="iotype-container">
         <div class="iotype-controls">
           <input type="range" class="linearActuator" min={{minValue}} max={{maxValue}} value={{latestVal?.numericValue}} (input)="onSliderChange(linearActuator.value)" #linearActuator/>
@@ -64,8 +64,8 @@
         </div>
       </div>
     }
-    <!-- iotype 1: ON/OFF only -->
-    @if (iotype===1) {
+    <!-- Binary: ON/OFF only -->
+    @if (iotype === IOType.Binary) {
       <div class="iotype-container">
         <div class="iotype-controls"></div>
         <div class="iotype-buttons">
@@ -74,8 +74,8 @@
         </div>
       </div>
     }
-    <!-- iotype 2: Trigger button -->
-    @if (iotype===2) {
+    <!-- Trigger: one button -->
+    @if (iotype === IOType.Trigger) {
       <div class="iotype-container">
         <div class="iotype-controls"></div>
         <div class="iotype-buttons">
@@ -83,8 +83,8 @@
         </div>
       </div>
     }
-    <!-- iotype 3: Color picker + ON/OFF -->
-    @if (iotype===3) {
+    <!-- Color: Color picker + ON/OFF -->
+    @if (iotype === IOType.Color) {
       <div class="iotype-container">
         <div class="iotype-controls">
           <input class="color-input" [style.border-color]="latestVal?.stringValue" type="color" value="{{stringvalue}}" (input)="onColorChange(colorInput.value)" #colorInput/>
@@ -95,8 +95,8 @@
         </div>
       </div>
     }
-    <!-- iotype 4: Dual slider + ON/OFF -->
-    @if (iotype===4) {
+    <!-- CCT: Dual slider + ON/OFF -->
+    @if (iotype === IOType.CCT) {
       <div class="iotype-container">
         <div class="iotype-controls">
           <input type="range" class="linearActuator" min={{minValue}} max={{maxValue}} value={{latestVal?.numericValue}} (input)="onSliderChange(linearActuator.value)" #linearActuator/>
@@ -108,9 +108,9 @@
         </div>
       </div>
     }
-    <!-- iotype 5: Cover - up / stop / down over two actuators (this one = up, CoverDown metadata = down),
+    <!-- Cover: up / stop / down over two actuators (this one = up, CoverDown metadata = down),
     under them the slats (CoverTilt metadata) -->
-    @if (iotype===5) {
+    @if (iotype === IOType.Cover) {
       <div class="iotype-container">
         <div class="iotype-controls">
           <div class="cube-value">

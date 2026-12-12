@@ -16,7 +16,6 @@ namespace Conectify.Services.SmartThings.Services
     {
         public async Task<string> GetAccessTokenAsync(string clientId, string clientSecret)
         {
-            var allTokens = await db.SmartThingsTokens.ToListAsync();
             var token = await db.SmartThingsTokens.FirstOrDefaultAsync() ?? throw new InvalidOperationException("No token in database. Insert initial refresh token first.");
             if (DateTime.UtcNow >= token.ExpiresAt.AddHours(-5))
                 await RefreshTokenAsync(token, clientId, clientSecret);

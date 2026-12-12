@@ -8,62 +8,35 @@ using OpenQA.Selenium.Support.UI;
 
 namespace Conectify.Services.OccupancyCheck;
 
-public class OccupancyService(IServicesWebsocketClient websocketClient, Configuration configuration, ILogger<OccupancyService> logger)
+/// <summary>
+/// Runs as a hosted service: started from Program before app.Run() its endless loop kept the app from ever starting,
+/// so /health was never served and the other hosted services (connection watchdog) never ran.
+/// </summary>
+public class OccupancyService(IServicesWebsocketClient websocketClient, Configuration configuration, ILogger<OccupancyService> logger) : BackgroundService
 {
-    public async Task CheckForLiveDevices()
+    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RetryAfterError = TimeSpan.FromSeconds(30);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        do
+        // Let the host finish starting first - creating the driver blocks.
+        await Task.Yield();
+
+        while (!stoppingToken.IsCancellationRequested)
         {
-            ChromeOptions options = new();
-            //options.AddRemoteDebuggerEndpoint("http://localhost:4444");
-            options.AddArgument("--ignore-ssl-errors=yes");
-            options.AddArgument("--ignore-certificate-errors");
-            //options.AddArgument("--headless");
-
-
-            IWebDriver driver = new RemoteWebDriver(new Uri("http://localhost:4444/wd/hub"), options);
-            //var driver = new EdgeDriver();
+            IWebDriver? driver = null;
             try
             {
-                driver.Navigate().GoToUrl(configuration.IpToSearch);
-                var login = new WebDriverWait(driver, new TimeSpan(0, 0, 30)).Until(SeleniumExtras.WaitHelpers.ExpectedConditions.ElementIsVisible(By.ClassName("password-text")));
-                login.SendKeys(configuration.Password);
+                ChromeOptions options = new();
+                options.AddArgument("--ignore-ssl-errors=yes");
+                options.AddArgument("--ignore-certificate-errors");
 
-                //var loginButton = driver.FindElement(By.ClassName("button-button"));
-                //loginButton.Click();
-                var result = false;
-                do
-                {
-                    var clients = new WebDriverWait(driver, new TimeSpan(0, 0, 30)).Until(SeleniumExtras.WaitHelpers.ExpectedConditions.ElementIsVisible(By.Id("map-clients")));
-                    clients.Click();
-
-                    new WebDriverWait(driver, new TimeSpan(0, 0, 30)).Until(SeleniumExtras.WaitHelpers.ExpectedConditions.ElementExists(By.ClassName("mac")));
-                    var macs = driver.FindElements(By.XPath("//tr")).Select(x => x.GetAttribute("data-key")).Where(x => !string.IsNullOrEmpty(x)).ToList();
-
-                    var searchedMacs = configuration.MacAdresses.Select(x => x.Replace("-", "").Replace(":", "").ToLower());
-
-                    result = macs.Any(x => searchedMacs.Contains(x.ToLower()));
-
-                    logger.LogInformation("Occupancy check: occupied={Occupied} matchedMacs={MatchedCount}/{TotalMacs}",
-                        result, macs.Count(x => searchedMacs.Contains(x.ToLower())), macs.Count);
-
-                    var value = new WebsocketEvent()
-                    {
-                        Name = "Occupancy",
-                        NumericValue = result ? 1 : 0,
-                        StringValue = !result ? "no one home" : "",
-                        SourceId = configuration.SensorId,
-                        TimeCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                        Unit = "",
-                        Type = Constants.Events.Value,
-                    };
-                    await websocketClient.SendMessageAsync(value);
-
-                    await Task.Delay(new TimeSpan(0, 0, 59));
-
-                    driver.Navigate().Refresh();
-                    await Task.Delay(new TimeSpan(0, 0, 1));
-                } while (true);
+                driver = new RemoteWebDriver(new Uri("http://localhost:4444/wd/hub"), options);
+                await CheckForLiveDevices(driver, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
             }
             catch (Exception ex)
             {
@@ -71,9 +44,51 @@ public class OccupancyService(IServicesWebsocketClient websocketClient, Configur
             }
             finally
             {
-                driver.Quit();
+                driver?.Quit();
             }
-        } while (true);
+
+            // A Selenium that is down failed again at once - wait instead of spinning.
+            await Task.Delay(RetryAfterError, stoppingToken);
+        }
     }
 
+    private async Task CheckForLiveDevices(IWebDriver driver, CancellationToken ct)
+    {
+        driver.Navigate().GoToUrl(configuration.IpToSearch);
+        var login = new WebDriverWait(driver, WaitTimeout).Until(SeleniumExtras.WaitHelpers.ExpectedConditions.ElementIsVisible(By.ClassName("password-text")));
+        login.SendKeys(configuration.Password);
+
+        var searchedMacs = configuration.MacAdresses.Select(x => x.Replace("-", "").Replace(":", "").ToLower()).ToList();
+
+        while (!ct.IsCancellationRequested)
+        {
+            var clients = new WebDriverWait(driver, WaitTimeout).Until(SeleniumExtras.WaitHelpers.ExpectedConditions.ElementIsVisible(By.Id("map-clients")));
+            clients.Click();
+
+            new WebDriverWait(driver, WaitTimeout).Until(SeleniumExtras.WaitHelpers.ExpectedConditions.ElementExists(By.ClassName("mac")));
+            var macs = driver.FindElements(By.XPath("//tr")).Select(x => x.GetAttribute("data-key")).Where(x => !string.IsNullOrEmpty(x)).ToList();
+
+            var matched = macs.Count(x => searchedMacs.Contains(x.ToLower()));
+            var result = matched > 0;
+
+            logger.LogInformation("Occupancy check: occupied={Occupied} matchedMacs={MatchedCount}/{TotalMacs}", result, matched, macs.Count);
+
+            var value = new WebsocketEvent()
+            {
+                Name = "Occupancy",
+                NumericValue = result ? 1 : 0,
+                StringValue = !result ? "no one home" : "",
+                SourceId = configuration.SensorId,
+                TimeCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Unit = "",
+                Type = Constants.Events.Value,
+            };
+            await websocketClient.SendMessageAsync(value, ct);
+
+            await Task.Delay(TimeSpan.FromSeconds(59), ct);
+
+            driver.Navigate().Refresh();
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+    }
 }

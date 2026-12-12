@@ -59,10 +59,13 @@ public class RuleDTO
         await Tracing.Trace(async () => await RuleBehaviour.Execute(this, trigger, ct), trigger.Id, $"Executing rule {RuleBehaviour.DisplayName()}");
         sw.Stop();
         if(meterFactory is null) return;
-        var meter = meterFactory.Create("CustomMeters");
-        var allRulesHistogram = meter.CreateHistogram<double>(RuleBehaviour.GetId() + "_Behaviour_Processing_Time", "ms");
-
+        BehaviourProcessingTime(meterFactory).Record(sw.Elapsed.TotalMilliseconds, new KeyValuePair<string, object?>("behaviour", RuleBehaviour.GetId()));
     }
+
+    // Created once - an instrument per call would pile up in the meter.
+    private static Histogram<double>? behaviourProcessingTime;
+    private static Histogram<double> BehaviourProcessingTime(IMeterFactory meterFactory)
+        => behaviourProcessingTime ??= meterFactory.Create("CustomMeters").CreateHistogram<double>("Behaviour_Processing_Time", "ms");
     public async Task InitializeAsync(IServiceProvider serviceProvider, RuleDTO? oldDto)
     {
         RuleBehaviour = BehaviorFactory.GetRuleBehaviorByTypeId(RuleTypeId, serviceProvider);

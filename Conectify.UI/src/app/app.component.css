@@ -9,14 +9,6 @@
 }
 
 /* Toolbar */
-.toolbar {
-  height: 56px;
-  align-items: center;
-  background-color: var(--color-toolbar);
-  font-weight: 600;
-  border-bottom: 1px solid var(--color-border);
-}
-
 .mat-toolbar {
   overflow: hidden;
   background-color: var(--color-toolbar) !important;
@@ -71,11 +63,6 @@
   scrollbar-width: none;
 }
 
-#menuContainer {
-  height: 56px;
-  white-space: nowrap;
-}
-
 /* Login card in toolbar */
 .login-card {
   background-color: transparent !important;
@@ -88,21 +75,6 @@
   background-color: var(--color-bg-elevated) !important;
 }
 
-/* Headings */
-h1, h2, h3, h4, h5, h6 {
-  margin: 8px 0;
-  color: var(--color-text-primary);
-}
-
-p {
-  margin: 0;
-  color: var(--color-text-primary);
-}
-
-.spacer {
-  flex: 1;
-}
-
 /* Form fields */
 .mat-mdc-text-field-wrapper {
   background-color: var(--color-bg-input) !important;
@@ -110,10 +82,6 @@ p {
 }
 
 .mat-mdc-form-field-focus-overlay {
-  background-color: transparent !important;
-}
-
-.sensor-detail-panel {
   background-color: transparent !important;
 }
 

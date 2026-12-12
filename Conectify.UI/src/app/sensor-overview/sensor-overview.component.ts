@@ -13,8 +13,10 @@ import { UiSensor } from 'src/models/UiSensor';
 })
 export class SensorOverviewComponent implements OnInit {
   public sensors: {id: string[], visible: boolean, preloaded?: UiSensor[]}[] = [];
+  public loaded = false;
+  public loadError = false;
 
-  constructor(private be: BEFetcherService, private messanger: MessagesService) {
+  constructor(private be: BEFetcherService, private messenger: MessagesService) {
   }
 
   ngOnInit(): void {
@@ -24,6 +26,8 @@ export class SensorOverviewComponent implements OnInit {
     }).subscribe({
       next: ({ uiSensors, devices }) => {
         const sensorMap = new Map<string, UiSensor>(uiSensors.map(s => [s.id, s]));
+        // Hidden sensors are left out right away instead of being created and then removed by their cube.
+        const addSingles = (list: UiSensor[]) => list.forEach(s => this.sensors.push({ id: [s.id], visible: s.visible, preloaded: [s] }));
 
         const combos = devices.filter(x => x.metadata?.some(md => md.name === "combo" && md.numericValue === 1));
 
@@ -32,27 +36,37 @@ export class SensorOverviewComponent implements OnInit {
             this.be.getAllSensorsForDevice(device.id)
           );
 
-          forkJoin(comboSensorRequests).subscribe(sensorArrays => {
-            const comboSensorIds = new Set<string>();
-            sensorArrays.forEach(sensorList => {
-              const ids = sensorList.map(s => s.id);
-              const preloaded = ids.map(id => sensorMap.get(id)).filter(s => s !== undefined) as UiSensor[];
-              this.sensors.push({ id: ids, visible: true, preloaded });
-              ids.forEach(id => comboSensorIds.add(id));
-            });
+          forkJoin(comboSensorRequests).subscribe({
+            next: sensorArrays => {
+              const comboSensorIds = new Set<string>();
+              sensorArrays.forEach(sensorList => {
+                const ids = sensorList.map(s => s.id);
+                const preloaded = ids.map(id => sensorMap.get(id)).filter(s => s !== undefined) as UiSensor[];
+                this.sensors.push({ id: ids, visible: true, preloaded });
+                ids.forEach(id => comboSensorIds.add(id));
+              });
 
-            uiSensors
-              .filter(s => !comboSensorIds.has(s.id))
-              .forEach(s => this.sensors.push({ id: [s.id], visible: true, preloaded: [s] }));
+              addSingles(uiSensors.filter(s => !comboSensorIds.has(s.id)));
+              this.loaded = true;
+            },
+            error: err => this.onError(err),
           });
         } else {
-          uiSensors.forEach(s => this.sensors.push({ id: [s.id], visible: true, preloaded: [s] }));
+          addSingles(uiSensors);
+          this.loaded = true;
         }
       },
-      error: (err) => {
-        this.messanger.addMessage("Error!");
-        this.messanger.addMessage(JSON.stringify(err));
-      }
+      error: err => this.onError(err),
     });
+  }
+
+  private onError(err: unknown): void {
+    this.messenger.addMessage("Loading sensors failed: " + JSON.stringify(err));
+    this.loadError = true;
+    this.loaded = true;
+  }
+
+  get hasVisible(): boolean {
+    return this.sensors.some(s => s.visible);
   }
 }

@@ -25,7 +25,7 @@ public class ShellyFactory(IConnectorService connectorService, Configuration con
 
         if (!shellyTypes.TryGetValue(model, out Type? shellyType))
         {
-            throw new ArgumentNullException($"We do not support {model}");
+            throw new NotSupportedException($"We do not support {model}");
         }
 
         var shellyDb = conectifyDb.Shellys.FirstOrDefault(x => x.ShellyId == id);
@@ -51,7 +51,7 @@ public class ShellyFactory(IConnectorService connectorService, Configuration con
 
         if (shelly is not null)
         {
-            await ConectToConectify(shelly);
+            await ConnectToConectify(shelly);
 
             var serializedShelly = JsonConvert.SerializeObject(shelly);
 
@@ -75,7 +75,7 @@ public class ShellyFactory(IConnectorService connectorService, Configuration con
         return shelly;
     }
 
-    private async Task ConectToConectify(IShelly shelly)
+    private async Task ConnectToConectify(IShelly shelly)
     {
         List<ApiSensor> sensors = [];
         List<ApiActuator> actuators = [];
@@ -110,7 +110,7 @@ public class ShellyFactory(IConnectorService connectorService, Configuration con
             {
                 MaxVal = 101,
                 MinVal = 60,
-                StringValue = "#ccccc",
+                StringValue = "#cccccc",
                 MetadataName = "Threshold"
             }));
             if (sw.Power is not null)
@@ -167,7 +167,3 @@ public class ShellyFactory(IConnectorService connectorService, Configuration con
     }
 }
 
-public class ShellyData
-{
-    public Dictionary<string, string> shellyData = [];
-}

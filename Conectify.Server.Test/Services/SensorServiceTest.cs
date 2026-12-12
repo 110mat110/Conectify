@@ -317,6 +317,101 @@ public class SensorServiceTest
         Assert.Single(allMetadatas);
     }
 
+    /// <summary>A sensor with a non-exclusive metadata twice: 0-10 "red" and 20-30 "green".</summary>
+    private (Guid SensorId, Guid MetadataId, Guid Red, Guid Green) SeedTwoRanges()
+    {
+        var dbs = new ConectifyDb(dbContextoptions);
+        var sensorId = Guid.NewGuid();
+        var metadataId = Guid.NewGuid();
+        var red = Guid.NewGuid();
+        var green = Guid.NewGuid();
+        dbs.Add(new Metadata() { Id = metadataId, Exclusive = false });
+        dbs.Add(new Sensor() { Id = sensorId });
+        dbs.Add(new MetadataConnector<Sensor>() { Id = red, DeviceId = sensorId, MetadataId = metadataId, MinVal = 0, MaxVal = 10, StringValue = "red" });
+        dbs.Add(new MetadataConnector<Sensor>() { Id = green, DeviceId = sensorId, MetadataId = metadataId, MinVal = 20, MaxVal = 30, StringValue = "green" });
+        dbs.SaveChanges();
+        return (sensorId, metadataId, red, green);
+    }
+
+    private SensorService CreateService() =>
+        new(new ConectifyDb(dbContextoptions), mapper, A.Fake<IDeviceService>(), A.Fake<ILogger<SensorService>>(), A.Fake<IHttpFactory>(), configuration);
+
+    [Fact]
+    public async Task ItShallEditNonExclusiveMetadataSentWithItsId()
+    {
+        var (sensorId, metadataId, red, _) = SeedTwoRanges();
+
+        var result = await CreateService().AddMetadata(new ApiMetadataConnector
+        {
+            Id = red, DeviceId = sensorId, MetadataId = metadataId, MinVal = 0, MaxVal = 15, StringValue = "blue",
+        });
+
+        Assert.True(result);
+        var all = new ConectifyDb(dbContextoptions).SensorMetadata.ToList();
+        Assert.Equal(2, all.Count);
+        var edited = all.Single(x => x.Id == red);
+        Assert.Equal("blue", edited.StringValue);
+        Assert.Equal(15, edited.MaxVal);
+    }
+
+    [Fact]
+    public async Task ItShallRefuseAnEditThatOverlapsAnotherRange()
+    {
+        var (sensorId, metadataId, red, _) = SeedTwoRanges();
+
+        var result = await CreateService().AddMetadata(new ApiMetadataConnector
+        {
+            Id = red, DeviceId = sensorId, MetadataId = metadataId, MinVal = 0, MaxVal = 25, StringValue = "blue",
+        });
+
+        Assert.False(result);
+        Assert.Equal("red", new ConectifyDb(dbContextoptions).SensorMetadata.Single(x => x.Id == red).StringValue);
+    }
+
+    [Theory]
+    [InlineData(11f, 19f, true)]
+    [InlineData(5f, 15f, false)]
+    public async Task ItShallAddNonExclusiveMetadataOnlyWithoutOverlap(float min, float max, bool added)
+    {
+        var (sensorId, metadataId, _, _) = SeedTwoRanges();
+
+        var result = await CreateService().AddMetadata(new ApiMetadataConnector
+        {
+            DeviceId = sensorId, MetadataId = metadataId, MinVal = min, MaxVal = max, StringValue = "yellow",
+        });
+
+        Assert.Equal(added, result);
+        Assert.Equal(added ? 3 : 2, new ConectifyDb(dbContextoptions).SensorMetadata.Count());
+    }
+
+    [Fact]
+    public async Task ItShallNotTouchMetadataOfAnotherSensorSentWithItsId()
+    {
+        // What the Things page does when a metadata of one row is copied into the form and saved to another row.
+        var dbs = new ConectifyDb(dbContextoptions);
+        var metadataId = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var firstMetadata = Guid.NewGuid();
+        dbs.Add(new Metadata() { Id = metadataId, Exclusive = true });
+        dbs.Add(new Sensor() { Id = first });
+        dbs.Add(new Sensor() { Id = second });
+        dbs.Add(new MetadataConnector<Sensor>() { Id = firstMetadata, DeviceId = first, MetadataId = metadataId, StringValue = "first" });
+        dbs.SaveChanges();
+
+        var result = await CreateService().AddMetadata(new ApiMetadataConnector
+        {
+            Id = firstMetadata, DeviceId = second, MetadataId = metadataId, StringValue = "second",
+        });
+
+        Assert.True(result);
+        var all = new ConectifyDb(dbContextoptions).SensorMetadata.ToList();
+        Assert.Equal("first", all.Single(x => x.Id == firstMetadata).StringValue);
+        var added = all.Single(x => x.DeviceId == second);
+        Assert.Equal("second", added.StringValue);
+        Assert.NotEqual(firstMetadata, added.Id);
+    }
+
     [Fact]
     public async Task ItShallReturnMultipleMetadata()
     {

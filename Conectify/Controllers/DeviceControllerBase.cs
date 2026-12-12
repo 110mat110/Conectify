@@ -13,12 +13,11 @@ public class DeviceControllerBase<TApi>(ILogger<DeviceControllerBase<TApi>> logg
         try
         {
             return new ObjectResult(await service.AddKnownDevice(apiDevice, ct));
-
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Add new device failed");
-            return this.Problem("Cannot upload device");
+            logger.LogError(ex, "Adding a device failed");
+            return this.Problem("Cannot save the device");
         }
     }
 
@@ -28,12 +27,11 @@ public class DeviceControllerBase<TApi>(ILogger<DeviceControllerBase<TApi>> logg
         try
         {
             return new ObjectResult(await service.GetAllDevices(ct));
-
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Get all device failed");
-            return this.Problem("Cannot upload device");
+            logger.LogError(ex, "Loading all devices failed");
+            return this.Problem("Cannot load devices");
         }
     }
 
@@ -44,12 +42,11 @@ public class DeviceControllerBase<TApi>(ILogger<DeviceControllerBase<TApi>> logg
         {
             var result = await service.GetSpecificDevice(id, ct);
             return result != null ? new ObjectResult(result) : NotFound();
-
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Add device failed");
-            return this.Problem("Cannot download device");
+            logger.LogError(ex, "Loading {Id} failed", id);
+            return this.Problem("Cannot load the device");
         }
     }
 
@@ -74,8 +71,8 @@ public class DeviceControllerBase<TApi>(ILogger<DeviceControllerBase<TApi>> logg
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Get metadata failed");
-            return this.Problem("Cannot download device");
+            logger.LogError(ex, "Loading metadata of {Id} failed", id);
+            return this.Problem("Cannot load metadata");
         }
     }
 

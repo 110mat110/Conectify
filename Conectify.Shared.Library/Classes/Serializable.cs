@@ -10,14 +10,15 @@ public interface ISerializable
 
 public class Serializable : ISerializable
 {
-    public string ToJson()
+    private static readonly JsonSerializerSettings SerializerSettings = new()
     {
-        var serializerSettings = new JsonSerializerSettings
-        {
-            ContractResolver = new CamelCasePropertyNamesContractResolver()
-        };
-        return JsonConvert.SerializeObject(this, serializerSettings).Replace(@"\", "");
-    }
+        ContractResolver = new CamelCasePropertyNamesContractResolver()
+    };
+
+    // The JSON goes out exactly as serialized. Backslashes used to be stripped from it, which took the
+    // escaping with them - a value with a quote or a backslash in it turned into JSON nobody could read,
+    // and "\n" into a plain "n".
+    public string ToJson() => JsonConvert.SerializeObject(this, SerializerSettings);
 
     public override string ToString()
     {

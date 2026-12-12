@@ -3,8 +3,18 @@ app-actuator-cube {
   min-width: 0;
 }
 
+/* The rest of the page under the toolbar. A full 100vh made the page itself scroll by the toolbar's height,
+   with the bottom of the list and of the metadata cut off until it did. */
 .sidenav-container {
-  height: 100vh;
+  height: calc(100vh - var(--mat-toolbar-standard-height, 64px));
+  height: calc(100dvh - var(--mat-toolbar-standard-height, 64px));
+}
+
+@media (max-width: 599.98px) {
+  .sidenav-container {
+    height: calc(100vh - var(--mat-toolbar-mobile-height, 56px));
+    height: calc(100dvh - var(--mat-toolbar-mobile-height, 56px));
+  }
 }
 
 .mat-drawer-container {
@@ -253,6 +263,11 @@ mat-drawer-content {
 
 .chip:hover {
   border-color: var(--color-border-hover);
+}
+
+.chip.editing {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-hover);
 }
 
 .chip.inherited {

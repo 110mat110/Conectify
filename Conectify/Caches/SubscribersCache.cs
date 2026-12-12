@@ -22,6 +22,20 @@ public class SubscribersCache(IServiceProvider serviceProvider, IMapper mapper) 
     // Every connection reads and changes this from its own thread.
     private readonly ConcurrentDictionary<Guid, Subscriber> subscribers = new();
 
+    // Created once, on first use. An up-down counter: a plain counter must never go down, exporters drop the -1.
+    private UpDownCounter<int>? subscribersCounter;
+    private bool subscribersCounterResolved;
+
+    private void CountSubscribers(int change)
+    {
+        if (!subscribersCounterResolved)
+        {
+            subscribersCounter = serviceProvider.GetService<IMeterFactory>()?.Create("CustomMeters").CreateUpDownCounter<int>("subs_count");
+            subscribersCounterResolved = true;
+        }
+        subscribersCounter?.Add(change);
+    }
+
     public IEnumerable<Subscriber> AllSubscribers() => subscribers.Values;
 
     public Subscriber? GetSubscriber(Guid deviceId)
@@ -36,14 +50,7 @@ public class SubscribersCache(IServiceProvider serviceProvider, IMapper mapper) 
 
         if (result)
         {
-            using var scope = serviceProvider.CreateScope();
-            var meterFactory = scope.ServiceProvider.GetService<IMeterFactory>();
-            if (meterFactory is not null)
-            {
-                var meter = meterFactory.Create("CustomMeters");
-                var counter = meter.CreateCounter<int>("subs_count");
-                counter.Add(-1);
-            }
+            CountSubscribers(-1);
             return true;
         }
         return false;
@@ -71,13 +78,7 @@ public class SubscribersCache(IServiceProvider serviceProvider, IMapper mapper) 
             }
             else
             {
-                var meterFactory = scope.ServiceProvider.GetService<IMeterFactory>();
-                if (meterFactory is not null)
-                {
-                    var meter = meterFactory.Create("CustomMeters");
-                    var counter = meter.CreateCounter<int>("subs_count");
-                    counter.Add(1);
-                }
+                CountSubscribers(1);
             }
             return sub;
         }

@@ -1,6 +1,4 @@
-﻿/* This code is defining a C# class called `DeviceService` that implements the `IDeviceService`
-interface. */
-namespace Conectify.Server.Services;
+﻿namespace Conectify.Server.Services;
 
 using System.Collections.Generic;
 using Conectify.Shared.Library.Mapping;
@@ -54,7 +52,7 @@ public class DeviceService(ConectifyDb database, IMapper mapper, ILogger<DeviceS
             return false;
         }
 
-        logger.LogError("There is not device in dbs with id {deviceId}", deviceId);
+        logger.LogWarning("Unknown device {DeviceId} - adding it as not known yet", deviceId);
 
         var device = new Device()
         {

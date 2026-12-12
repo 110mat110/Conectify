@@ -17,30 +17,26 @@ public class AndRuleBehaviour(IServiceProvider serviceProvider) : IRuleBehavior
 
     public async Task Execute(RuleDTO masterRule, AutomatisationEvent trigger, CancellationToken ct)
     {
-        var inputs = masterRule.Inputs.Select(x => x.GetEvent(serviceProvider).Result);
+        // Only the value inputs take part. The trigger input just says when to evaluate - a trigger
+        // carrying 0 (or anything but 1) used to make the result false even with every value true.
+        // Read once and awaited - a lazy query with .Result blocked a thread for every input.
+        var inputs = new List<AutomatisationEvent?>();
+        foreach (var input in masterRule.Inputs.Where(x => x.Type == InputTypeEnum.Value))
+        {
+            inputs.Add(await input.GetEvent(serviceProvider));
+        }
 
+        // Nothing to compare is false, not "all of nothing is true".
+        var allTrue = inputs.Count > 0 && inputs.All(x => x is not null && x.NumericValue == 1);
         var outputValue = new AutomatisationEvent()
         {
             Name = "AndRuleResult",
-            NumericValue = inputs.All(x => x is not null && x.NumericValue == 1) ? 1 : 0,
-            StringValue = inputs.All(x => x is not null && x.NumericValue == 1) ? "true" : "false",
+            NumericValue = allTrue ? 1 : 0,
+            StringValue = allTrue ? "true" : "false",
             Unit = "",
             TimeCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             SourceId = masterRule.Id
         };
-
-        if (!inputs.Any())
-        {
-            outputValue = new AutomatisationEvent()
-            {
-                Name = "AndRuleResult",
-                NumericValue =  0,
-                StringValue = "false",
-                Unit = "",
-                TimeCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                SourceId = masterRule.Id
-            };
-        }
 
         await masterRule.SetAllOutputs(outputValue);
 
@@ -74,7 +70,8 @@ public class AndRuleBehaviour(IServiceProvider serviceProvider) : IRuleBehavior
         await rule.SetAllOutputs(outputValue, false);
         return;
     }
-
+
+
     public Task SetParameters(Rule rule, CancellationToken cancellationToken)
     {
         rule.Name = "AND";

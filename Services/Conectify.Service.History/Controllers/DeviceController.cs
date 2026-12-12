@@ -14,15 +14,15 @@ public class DeviceController(IDeviceCachingService deviceCachingService) : Cont
     }
 
     [HttpGet("actuators")]
-    public IEnumerable<Guid> ActiveActuators()
+    public Task<IEnumerable<Guid>> ActiveActuators(CancellationToken ct)
     {
-        return deviceCachingService.GetActiveActuators();
+        return deviceCachingService.GetActiveActuatorsAsync(ct);
     }
 
     [HttpGet("reset")]
-    public IActionResult Reset()
+    public async Task<IActionResult> Reset(CancellationToken ct)
     {
-        deviceCachingService.Reset();
+        await deviceCachingService.ResetAsync(ct);
         return Ok();
     }
 }

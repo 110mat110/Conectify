@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
@@ -59,8 +60,13 @@ export class DeviceComponent implements OnInit {
     minVal: new FormControl<number | null>(null),
     maxVal: new FormControl<number | null>(null),
   });
+  /** Metadata copied into the form by clicking its chip - saving to its own row then changes it instead of adding another. */
+  editingId?: string;
   busy = false;
   status?: { text: string, error: boolean };
+
+  /** On a phone the list goes over the page instead of taking 240px of it for good. */
+  narrow = false;
 
   panelLink?: string;
   panelUrl?: SafeResourceUrl;
@@ -72,9 +78,13 @@ export class DeviceComponent implements OnInit {
   readonly kindLabel: Record<MetadataTargetKind, string> = { device: 'Device', sensor: 'Sensor', actuator: 'Actuator' };
 
   constructor(private route: ActivatedRoute, private be: BEFetcherService, private router: Router,
-    private sanitizer: DomSanitizer, private destroyRef: DestroyRef) { }
+    private sanitizer: DomSanitizer, private destroyRef: DestroyRef, private breakpoints: BreakpointObserver) { }
 
   ngOnInit(): void {
+    this.breakpoints.observe('(max-width: 599.98px)')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(state => this.narrow = state.matches);
+
     this.route.paramMap.pipe(
       map(params => params.get('id')),
       map(id => id && id !== '-1' ? id : null),
@@ -134,6 +144,7 @@ export class DeviceComponent implements OnInit {
     this.sensorCubes = [];
     this.actuatorCubes = [];
     this.targets = [];
+    this.editingId = undefined;
     this.status = undefined;
     this.panelLink = undefined;
     this.panelUrl = undefined;
@@ -264,8 +275,14 @@ export class DeviceComponent implements OnInit {
     return AdressesService.resolveServerLink(value || '<server>:5010/');
   }
 
-  /** Copies an existing metadata into the form, to change it or to give it to other rows. */
-  edit(metadata: Metadata): void {
+  /**
+   * Copies an existing metadata into the form and selects only its row, so that Save changes it.
+   * More rows can be selected afterwards to give them the same metadata.
+   */
+  edit(target: MetadataTarget, metadata: Metadata): void {
+    this.targets.forEach(t => t.selected = t === target);
+    this.editingId = metadata.id;
+    this.status = undefined;
     this.form.setValue({
       metadataId: metadata.metadataId,
       numericValue: metadata.numericValue ?? null,
@@ -277,7 +294,14 @@ export class DeviceComponent implements OnInit {
   }
 
   clearForm(): void {
+    this.editingId = undefined;
     this.form.reset({ metadataId: this.form.controls.metadataId.value });
+  }
+
+  /** The id to send for a row: the edited metadata's, if it is this row's and of the chosen type. */
+  private editedIdOn(target: MetadataTarget, typeId: string): string | undefined {
+    const edited = this.editingId;
+    return edited && target.metadata.some(m => m.id === edited && m.metadataId === typeId) ? edited : undefined;
   }
 
   static describe(metadata: Metadata): string {
@@ -296,7 +320,10 @@ export class DeviceComponent implements OnInit {
 
   // ---- actions ----
 
-  /** Adds the form's metadata to every selected row, or updates it where the type is exclusive. */
+  /**
+   * Adds the form's metadata to every selected row. Updates it instead where the type is exclusive,
+   * and on the row of the metadata that was copied into the form.
+   */
   saveToSelected(): void {
     const type = this.selectedType;
     const targets = this.selectedTargets;
@@ -308,6 +335,7 @@ export class DeviceComponent implements OnInit {
     this.runAll(
       targets,
       t => this.be.sendMetadata(t.kind, {
+        id: this.editedIdOn(t, type.id),
         name: type.name,
         metadataId: type.id,
         deviceId: t.id,

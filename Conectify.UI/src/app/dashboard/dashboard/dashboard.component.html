@@ -1,13 +1,13 @@
 <mat-tab-group>
-  @for (dashboard of dashboards; track dashboard) {
+  @for (dashboard of dashboards; track dashboard.id) {
     <mat-tab label="{{ dashboard.name }}">
-      <app-dashboardcontent [dashboard] =  "dashboard"></app-dashboardcontent>
+      <app-dashboardcontent [dashboard]="dashboard"></app-dashboardcontent>
     </mat-tab>
   }
 </mat-tab-group>
 
-
-<button style="position: absolute; left: 80%; right: 10%; bottom: 5%;" mat-mini-fab color="primary" aria-label="Create New dashboard" (click)="create()">
+<!-- Stays in the corner while the dashboard scrolls -->
+<button class="add-dashboard" mat-mini-fab color="primary" aria-label="Create new dashboard" matTooltip="New dashboard" (click)="create()">
   <mat-icon>add</mat-icon>
 </button>
 

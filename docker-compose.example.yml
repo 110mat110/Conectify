@@ -1,0 +1,104 @@
+# Example only: copy it to docker-compose.yml next to this file (the images are built from the
+# repository root) and change the passwords, the addresses and the ids before you use it.
+#
+# The ids are placeholders. Generate your own once (uuidgen, New-Guid) and never change them,
+# they are how the server recognises a service after a restart.
+#
+# The host ports of server, history, automatization, dashboard and ui-service are the ones
+# the web UI is built with (Conectify.UI/src/environments/environment.prod.ts).
+
+x-conectify: &conectify
+  ConnectionStrings__DatabaseString: Host=db;Database=conectify;Username=conectify;Password=change-me
+  ServerUrl: http://server:5000
+  WebsocketUrl: ws://server:5000
+  # OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: conectify
+      POSTGRES_USER: conectify
+      POSTGRES_PASSWORD: change-me
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U conectify -d conectify"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+
+  server:
+    build: { context: ., dockerfile: Conectify/Dockerfile }
+    environment:
+      <<: *conectify
+      DeviceId: 11111111-0000-0000-0000-000000000001
+      HistoryService: http://history:8080
+      UiService: http://ui-service:8080
+      # GitToken: ...            # only for the firmware build registry
+    ports: ["5000:5000"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  history:
+    build: { context: ., dockerfile: Services/Conectify.Service.History/Dockerfile }
+    environment:
+      <<: *conectify
+      DeviceId: 22222222-0000-0000-0000-000000000001
+      SensorId: 22222222-0000-0000-0000-000000000002
+      ActuatorId: 22222222-0000-0000-0000-000000000003
+      ExternalAddress: 192.168.1.10:5020
+    ports: ["5020:8080"]
+    depends_on: { server: { condition: service_healthy } }
+    restart: unless-stopped
+
+  automatization:
+    build: { context: ., dockerfile: Services/Conectify.Services.Automatization/Dockerfile }
+    environment:
+      <<: *conectify
+      DeviceId: 33333333-0000-0000-0000-000000000001
+      SensorId: 33333333-0000-0000-0000-000000000002
+      ActuatorId: 33333333-0000-0000-0000-000000000003
+      ExternalAddress: 192.168.1.10:5021
+    ports: ["5021:8080"]
+    depends_on: { server: { condition: service_healthy } }
+    restart: unless-stopped
+
+  dashboard:
+    build: { context: ., dockerfile: Services/Conectify.Services.Dashboard/Dockerfile }
+    environment:
+      ConnectionStrings__DatabaseString: Host=db;Database=conectify;Username=conectify;Password=change-me
+    ports: ["5022:8080"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  ui-service:
+    build: { context: ., dockerfile: Services/Conectify.Services.UI/Dockerfile }
+    environment:
+      ConnectionStrings__DatabaseString: Host=db;Database=conectify;Username=conectify;Password=change-me
+      HistoryServiceUrl: http://history:8080
+    ports: ["5030:8080"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  web:
+    build: { context: ., dockerfile: Conectify.UI/Dockerfile }
+    ports: ["80:80"]
+    restart: unless-stopped
+
+  # One integration as an example, the others follow the same pattern. What each of them
+  # needs on top of the common keys is in its Configuration class.
+  shelly:
+    build: { context: ., dockerfile: Services/Conectify.Services.Shelly/Dockerfile }
+    environment:
+      <<: *conectify
+      DeviceId: 44444444-0000-0000-0000-000000000001
+      SensorId: 44444444-0000-0000-0000-000000000002
+      ActuatorId: 44444444-0000-0000-0000-000000000003
+      ExternalAddress: 192.168.1.10:5040
+    ports: ["5040:8080"]          # Shelly outbound websocket: ws://192.168.1.10:5040/ws
+    depends_on: { server: { condition: service_healthy } }
+    restart: unless-stopped
+
+volumes:
+  db-data:

@@ -1,78 +1,86 @@
-﻿using MQTTnet;
-using MQTTnet.Client;
+﻿using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
-using System.Collections.Concurrent;
-using MQTTnet.Server;
-using System.Threading;
-using Conectify.Database.Models;
-using Conectify.Shared.Library.Models;
 using Conectify.Services.Library;
-using System.Reflection.Metadata.Ecma335;
-using Conectify.Database.Interfaces;
-using Newtonsoft.Json;
 using Conectify.Services.MQTTTasker.Models;
-using Conectify.Shared.Library.Models.Websocket;
 using Conectify.Shared.Library;
+using Conectify.Shared.Library.Models;
+using Conectify.Shared.Library.Models.Websocket;
+using MQTTnet;
+using MQTTnet.Client;
+using Newtonsoft.Json;
 
 namespace Conectify.Services.MQTTTasker.Services;
 
+/// <summary>
+/// Bridges zigbee2mqtt to Conectify. Connects (and reconnects) from <see cref="ExecuteAsync"/> - connecting in the
+/// constructor crashed the service whenever the broker was down at start.
+/// </summary>
 public class MqttService : BackgroundService
 {
-    private readonly IMqttClient _client;
-    private readonly MqttClientOptions _options;
+    private const string TopicPrefix = "zigbee2mqtt/";
+
+    private readonly IMqttClient client;
+    private readonly MqttClientOptions options;
     private readonly Configuration configuration;
     private readonly IConnectorService connectorService;
     private readonly IServicesWebsocketClient websocketClient;
     private readonly ILogger<MqttService> logger;
-    private Dictionary<string, Guid> knownDevices = [];
+    // Filled from the MQTT thread, read for every message.
+    private readonly ConcurrentDictionary<string, Guid> knownDevices = new();
 
     public MqttService(Configuration configuration, IConnectorService connectorService, IServicesWebsocketClient websocketClient, ILogger<MqttService> logger)
     {
-        var factory = new MqttFactory();
-        _client = factory.CreateMqttClient();
-
-        _options = new MqttClientOptionsBuilder()
-            .WithClientId("ZigbeeWebApi")
-            .WithTcpServer(configuration.Broker, 1883)
-            .Build();
-
-        _client.ConnectedAsync += async e =>
-        {
-            await _client.SubscribeAsync("zigbee2mqtt/#");
-            logger.LogInformation("📡 Subscribed to zigbee2mqtt/#");
-        };
-
-        _ = _client.ConnectAsync(_options).Result;
-
-        var applicationMessage = new MqttApplicationMessageBuilder()
-    .WithTopic("zigbee2mqtt/bridge/query")
-    .WithPayload("{\"what\": \"devices\"}")
-        .Build();
-
-        _client.ApplicationMessageReceivedAsync += async e =>
-        {
-            var topic = e.ApplicationMessage.Topic;
-            var payload = Encoding.UTF8.GetString(e.ApplicationMessage.Payload);
-
-
-            logger.LogInformation($"[{topic}] {payload}");
-
-            await DecompileMessageAsync(topic, payload);
-        };
-
-        var result = _client.PublishAsync(applicationMessage).Result;
+        // Fields first: the handlers below use them as soon as the client connects.
         this.configuration = configuration;
         this.connectorService = connectorService;
         this.websocketClient = websocketClient;
         this.logger = logger;
+
+        client = new MqttFactory().CreateMqttClient();
+        options = new MqttClientOptionsBuilder()
+            .WithClientId("ZigbeeWebApi")
+            .WithTcpServer(configuration.Broker, 1883)
+            .Build();
+
+        client.ConnectedAsync += OnConnectedAsync;
+        client.ApplicationMessageReceivedAsync += OnMessageReceivedAsync;
+    }
+
+    private async Task OnConnectedAsync(MqttClientConnectedEventArgs e)
+    {
+        await client.SubscribeAsync(TopicPrefix + "#");
+        logger.LogInformation("Subscribed to {Topic}#", TopicPrefix);
+
+        // Ask the bridge for its devices again after every (re)connect.
+        var query = new MqttApplicationMessageBuilder()
+            .WithTopic(TopicPrefix + "bridge/query")
+            .WithPayload("{\"what\": \"devices\"}")
+            .Build();
+        await client.PublishAsync(query);
+    }
+
+    private async Task OnMessageReceivedAsync(MqttApplicationMessageReceivedEventArgs e)
+    {
+        var topic = e.ApplicationMessage.Topic;
+        try
+        {
+            var payload = Encoding.UTF8.GetString(e.ApplicationMessage.Payload);
+            logger.LogInformation("[{Topic}] {Payload}", topic, payload);
+
+            await DecompileMessageAsync(topic, payload);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not process MQTT message from {Topic}", topic);
+        }
     }
 
     private async Task DecompileMessageAsync(string topic, string payload)
     {
-        if(topic == "zigbee2mqtt/bridge/info")
+        if (topic == TopicPrefix + "bridge/info")
         {
-            RegisterAllDevices(payload);
+            await RegisterAllDevices(payload);
         }
         else
         {
@@ -82,12 +90,10 @@ public class MqttService : BackgroundService
 
     private async Task DecodeIncomingValueAsync(string topic, string payload)
     {
-        const string prefix = "zigbee2mqtt/";
-
-        if (!topic.StartsWith(prefix))
+        if (!topic.StartsWith(TopicPrefix))
             return;
 
-        string deviceName = topic.Substring(prefix.Length);
+        string deviceName = topic[TopicPrefix.Length..];
 
         if (knownDevices.TryGetValue(deviceName, out Guid id))
         {
@@ -101,7 +107,7 @@ public class MqttService : BackgroundService
 
     private async Task SendValueFromDoorSensor(Guid id, string payload)
     {
-        var value = JsonConvert.DeserializeObject< IkeaDoorSensorValue >(payload);
+        var value = JsonConvert.DeserializeObject<IkeaDoorSensorValue>(payload);
 
         if (value is not null)
         {
@@ -115,21 +121,10 @@ public class MqttService : BackgroundService
                 Type = Constants.Events.Value,
                 SourceId = id
             });
-            //await websocketClient.SendMessageAsync(new WebsocketEvent()
-            //{
-            //    Name = "Battery",
-            //    NumericValue = value.battery,
-            //    TimeCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            //    Type = Constants.Events.Value,
-            //    SourceId = id,
-            //    Unit = "%"
-                
-            //});
         }
-
     }
 
-    private void RegisterAllDevices(string json)
+    private async Task RegisterAllDevices(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -153,7 +148,7 @@ public class MqttService : BackgroundService
                 knownDevices.TryAdd(name, id);
             }
             logger.LogInformation("RegisterAllDevices: registering {Count} Zigbee device(s)", sensors.Count);
-            connectorService.RegisterSensors(sensors);
+            await connectorService.RegisterSensors(sensors);
         }
         else
         {
@@ -161,10 +156,10 @@ public class MqttService : BackgroundService
         }
     }
 
-    private Guid GetGuidFromID(string ZigBeeId)
+    private static Guid GetGuidFromID(string zigBeeId)
     {
         // Remove "0x" prefix
-        string hex = ZigBeeId.StartsWith("0x") ? ZigBeeId.Substring(2) : ZigBeeId;
+        string hex = zigBeeId.StartsWith("0x") ? zigBeeId[2..] : zigBeeId;
 
         // Repeat it twice to make 32 characters
         string hexForGuid = hex + hex;
@@ -175,24 +170,22 @@ public class MqttService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (!_client.IsConnected)
+            if (!client.IsConnected)
             {
                 try
                 {
-                    await _client.ConnectAsync(_options, stoppingToken);
+                    await client.ConnectAsync(options, stoppingToken);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {
-                    logger.LogError($"MQTT connect error: {ex.Message}");
+                    logger.LogError("MQTT connect error: {Message}", ex.Message);
                     await Task.Delay(5000, stoppingToken);
                 }
             }
 
             await Task.Delay(1000, stoppingToken);
         }
-
     }
 }

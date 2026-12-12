@@ -25,7 +25,7 @@ export class BEFetcherService {
     headers: new HttpHeaders({ 'Content-Type': 'application/json' })
   };
 
-  isResigtered: boolean = false;
+  isRegistered: boolean = false;
 
   constructor(private http: HttpClient, private adresses: AdressesService, private messenger: MessagesService, private ocs: OutputCreatorService) { }
 
@@ -71,7 +71,7 @@ export class BEFetcherService {
     const url = kind === 'device' ? this.adresses.postDeviceMetadata()
       : kind === 'sensor' ? this.adresses.postSensorMetadata()
       : this.adresses.postActuatorMetadata();
-    this.messenger.addMessage("Sending metadata {" + JSON.stringify(metadata) + "} to adress: " + url);
+    this.messenger.addMessage("Sending metadata {" + JSON.stringify(metadata) + "} to " + url);
     return this.http.post(url, metadata, this.httpOptions);
   }
 
@@ -125,11 +125,11 @@ export class BEFetcherService {
 
   postSensor(value: Sensor): void {
     this.http.post(this.adresses.postSensor(), value, this.httpOptions).subscribe();
-    this.messenger.addMessage("Registered sensor {" + JSON.stringify(value) + "} to adress: " + this.adresses.postSensor());
+    this.messenger.addMessage("Registered sensor {" + JSON.stringify(value) + "} at " + this.adresses.postSensor());
   }
 
   postDevice(value: Device): Observable<Object> {
-    this.messenger.addMessage("Registered device {" + JSON.stringify(value) + "} to adress: " + this.adresses.postDevice());
+    this.messenger.addMessage("Registered device {" + JSON.stringify(value) + "} at " + this.adresses.postDevice());
     return this.http.post(this.adresses.postDevice(), value, this.httpOptions)
   }
 
@@ -141,9 +141,10 @@ export class BEFetcherService {
     return this.http.get<Metadata[]>(this.adresses.getDeviceMetdatas(deviceId));
   }
 
-  postMetadata(metadata: ApiMetadata) {
-    this.http.post(this.adresses.postMetadata(), metadata, this.httpOptions).subscribe();
-    this.messenger.addMessage("Creating new metadata {" + JSON.stringify(metadata) + "} to adress: " + this.adresses.postMetadata());
+  /** Creates a new kind of metadata; completes once the server stored it. */
+  postMetadata(metadata: ApiMetadata): Observable<unknown> {
+    this.messenger.addMessage("Creating new metadata {" + JSON.stringify(metadata) + "} at " + this.adresses.postMetadata());
+    return this.http.post(this.adresses.postMetadata(), metadata, this.httpOptions);
   }
 
   getUserId(userMail: string): Observable<string> {
@@ -200,8 +201,7 @@ export class BEFetcherService {
   }
 
   register(id: string, name: string): void {
-    this.postDevice(this.ocs.createDevice(id, name)).subscribe(x => {
-      console.error("I am inside post device sub!");
+    this.postDevice(this.ocs.createDevice(id, name)).subscribe(() => {
       this.http.get<any>(this.adresses.subscribeToAll(id)).subscribe();
       this.postSensor(this.ocs.createSensor(id));
       this.getAllMetadata().subscribe(x => {
@@ -211,7 +211,7 @@ export class BEFetcherService {
         }
       })
       this.messenger.addMessage("Registered everything");
-      this.isResigtered = true;
+      this.isRegistered = true;
     });
   }
 }

@@ -91,8 +91,7 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
   HandleIncomingValue(msg: any) : void{
     var id = msg.sourceId;
     if(id && this.actuator?.sensorId && id == this.actuator?.sensorId){
-      this.messenger.addMessage("Got value from ws:");
-      this.setLatestVal(msg, "websocket");
+      this.setLatestVal(msg);
     }
     if (id && this.coverDownSensorId && id == this.coverDownSensorId) {
       this.coverDownVal = msg;
@@ -105,9 +104,8 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
     }
   }
 
-  setLatestVal(val: UiValue, soruce: string){
+  setLatestVal(val: UiValue | undefined) {
     this.latestVal = val ?? undefined;
-    console.warn(this.latestVal?.numericValue + " from " + soruce);
   }
 
   refreshActualStatus() {
@@ -141,18 +139,20 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
     this.showName = preloaded.showName ?? undefined;
     this.coverDownActuatorId = preloaded.coverDownActuatorId ?? undefined;
     this.coverDownSensorId = preloaded.coverDownSensorId ?? undefined;
-    this.coverDownVal = preloaded.coverDownLatest ?? undefined;
     this.coverTiltActuatorId = preloaded.coverTiltActuatorId ?? undefined;
     this.coverTiltSensorId = preloaded.coverTiltSensorId ?? undefined;
-    this.coverTiltVal = preloaded.coverTiltLatest ?? undefined;
     this.coverPositionSensorId = preloaded.coverPositionSensorId ?? undefined;
-    this.coverPositionVal = preloaded.coverPositionLatest ?? undefined;
     if (this.actuatorId) {
       this.actuatorId.visible = preloaded.visible;
     }
 
-    if (preloaded.latest) {
-      this.setLatestVal(preloaded.latest, "preloaded");
+    // The preloaded values are only the starting point: a click on the cube runs this again and must not
+    // replace what the websocket has reported since with the older values from page load.
+    this.coverDownVal ??= preloaded.coverDownLatest ?? undefined;
+    this.coverTiltVal ??= preloaded.coverTiltLatest ?? undefined;
+    this.coverPositionVal ??= preloaded.coverPositionLatest ?? undefined;
+    if (!this.latestVal && preloaded.latest) {
+      this.setLatestVal(preloaded.latest);
     }
 
     this.listenToWebsocket();
@@ -169,7 +169,7 @@ export class ActuatorCubeComponent implements OnInit, OnDestroy {
       this.actuator = x;
       this.listenToWebsocket();
       if (!this.latestVal) {
-        this.be.getLatestSensorValue(this.actuator.sensorId).subscribe(x => this.setLatestVal(x, "latestSensorValue"));
+        this.be.getLatestSensorValue(this.actuator.sensorId).subscribe(x => this.setLatestVal(x));
       }
       if (this.actuator.sourceDeviceId) {
         this.be.getDevice(this.actuator.sourceDeviceId).subscribe(x => this.device = x);

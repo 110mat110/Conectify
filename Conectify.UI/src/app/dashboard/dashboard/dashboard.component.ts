@@ -18,19 +18,17 @@ export class DashboardComponent implements OnInit {
   constructor(private befetcher: BEFetcherService, private websocketService: WebsocketService) { }
 
   ngOnInit(): void {
-      var userId = this.websocketService.GetId();    
-
-      if(!userId){
-        console.error("User not found in dashboard service");
-        return;
-      }
-      this.befetcher.getDasboards(userId).subscribe(d => this.dashboards = d);
+    const userId = this.websocketService.GetId();
+    if (!userId) {
+      console.error("User not found in dashboard service");
+      return;
+    }
+    this.befetcher.getDasboards(userId).subscribe(d => this.dashboards = d);
   }
 
-  create(){
-    var userId = this.websocketService.GetId();    
-
-    if(!userId){
+  create() {
+    const userId = this.websocketService.GetId();
+    if (!userId) {
       console.error("User not found in dashboard service");
       return;
     }

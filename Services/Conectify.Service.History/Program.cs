@@ -32,12 +32,21 @@ if (app.Environment.IsDevelopment())
 app.UseAuthorization();
 await app.Services.ConnectToConectifyServer();
 var ws = app.Services.GetRequiredService<IServicesWebsocketClient>();
+var dataCache = app.Services.GetRequiredService<IDataCachingService>();
+var deviceCache = app.Services.GetRequiredService<IDeviceCachingService>();
+var eventLogger = app.Services.GetRequiredService<ILogger<Program>>();
+// An async lambda on an event is async void: an exception that escaped it would end the whole process.
 ws.OnIncomingEvent += async (ws_IncomingValue) =>
 {
-    var dataCache = app.Services.GetRequiredService<IDataCachingService>();
-    var deviceCache = app.Services.GetRequiredService<IDeviceCachingService>();
-    await dataCache.InsertValue(ws_IncomingValue);
-    deviceCache.ObserveSensorFromEvent(ws_IncomingValue);
+    try
+    {
+        await dataCache.InsertValue(ws_IncomingValue);
+        deviceCache.ObserveSensorFromEvent(ws_IncomingValue);
+    }
+    catch (Exception ex)
+    {
+        eventLogger.LogError(ex, "Could not store incoming event {EventId}", ws_IncomingValue.Id);
+    }
 };
 
 app.MapControllers();

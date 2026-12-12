@@ -121,15 +121,17 @@ public class WebsocketCache(IServiceProvider serviceProvider, ILogger<WebsocketC
         }
     }
 
+    // Created once, on first use. An up-down counter: a plain counter must never go down, exporters drop the -1.
+    private UpDownCounter<int>? connectionsCounter;
+    private bool connectionsCounterResolved;
+
     private void CountConnection(int change)
     {
-        using var scope = serviceProvider.CreateScope();
-        var meterFactory = scope.ServiceProvider.GetService<IMeterFactory>();
-        if (meterFactory is not null)
+        if (!connectionsCounterResolved)
         {
-            var meter = meterFactory.Create("CustomMeters");
-            var counter = meter.CreateCounter<int>("connections_count");
-            counter.Add(change);
+            connectionsCounter = serviceProvider.GetService<IMeterFactory>()?.Create("CustomMeters").CreateUpDownCounter<int>("connections_count");
+            connectionsCounterResolved = true;
         }
+        connectionsCounter?.Add(change);
     }
 }

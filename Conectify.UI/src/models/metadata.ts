@@ -16,6 +16,8 @@ export interface ApiMetadata{
 }
 
 export interface ApiMetadataConnector{
+    /** Id of the metadata being edited; left out when a new one is added. */
+    id?: string,
     name: string,
     numericValue: number | null,
     stringValue: string,

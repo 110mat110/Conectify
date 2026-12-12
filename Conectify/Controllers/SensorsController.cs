@@ -14,12 +14,11 @@ public class SensorsController(ISensorService deviceService, ILogger<SensorsCont
         try
         {
             return new ObjectResult(await deviceService.GetAllSensorsPerDevice(id, ct));
-
         }
         catch (Exception ex)
         {
-            logger.LogError(ex.Message);
-            return this.Problem("Cannot upload device");
+            logger.LogError(ex, "Loading sensors of device {DeviceId} failed", id);
+            return this.Problem("Cannot load sensors of the device");
         }
     }
 
@@ -29,12 +28,11 @@ public class SensorsController(ISensorService deviceService, ILogger<SensorsCont
         try
         {
             return new ObjectResult(await deviceService.GetSensorByActuator(id, ct));
-
         }
         catch (Exception ex)
         {
-            logger.LogError(ex.Message);
-            return this.Problem("Cannot upload device");
+            logger.LogError(ex, "Loading sensor of actuator {ActuatorId} failed", id);
+            return this.Problem("Cannot load the sensor of the actuator");
         }
     }
 

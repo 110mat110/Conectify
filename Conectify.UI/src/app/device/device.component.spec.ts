@@ -109,6 +109,43 @@ describe('DeviceComponent metadata', () => {
     expect(component.status?.error).toBeFalse();
   });
 
+  it('edits a metadata in place: its chip selects only its row and Save sends its id', () => {
+    openThing([metadata('m-d1', 'Room', { stringValue: 'Kitchen' })]);
+    component.toggleAll(true);
+    const device = component.targets[0];
+
+    component.edit(device, device.metadata[0]);
+    expect(component.selectedTargets).toEqual([device]);
+    expect(component.form.controls.stringValue.value).toBe('Kitchen');
+
+    component.form.controls.stringValue.setValue('Living room');
+    component.saveToSelected();
+
+    const request = http.expectOne(api + 'device/metadata');
+    expect(request.request.body).toEqual(jasmine.objectContaining({ id: 'm-d1', deviceId: 'd1', metadataId: 'type-Room', stringValue: 'Living room' }));
+  });
+
+  it('sends the edited id only to the row it belongs to', () => {
+    openThing([metadata('m-d1', 'Room', { stringValue: 'Kitchen' })]);
+    component.edit(component.targets[0], component.targets[0].metadata[0]);
+    component.targets[1].selected = true;
+
+    component.saveToSelected();
+
+    expect(http.expectOne(api + 'device/metadata').request.body.id).toBe('m-d1');
+    expect(http.expectOne(api + 'sensors/metadata').request.body.id).toBeUndefined();
+  });
+
+  it('adds a new metadata after Clear values', () => {
+    openThing([metadata('m-d1', 'Room', { stringValue: 'Kitchen' })]);
+    component.edit(component.targets[0], component.targets[0].metadata[0]);
+
+    component.clearForm();
+    component.saveToSelected();
+
+    expect(http.expectOne(api + 'device/metadata').request.body.id).toBeUndefined();
+  });
+
   it('shows the device IP in the panel without Source metadata', () => {
     openThing([]);
 

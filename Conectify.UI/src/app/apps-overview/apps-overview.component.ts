@@ -6,7 +6,7 @@ import { AdressesService } from '../adresses.service';
 
 @Component({
     selector: 'app-apps-overview',
-    imports: [], // <-- import CommonModule here
+    imports: [],
     templateUrl: './apps-overview.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
     styleUrls: ['./apps-overview.component.css']

@@ -1,4 +1,4 @@
-import { Component, ElementRef, EventEmitter, Input, NgZone, OnChanges, OnInit, Output, Renderer2, SimpleChanges, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ElementRef, EventEmitter, Input, NgZone, OnInit, Output, Renderer2, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Sensor } from 'src/models/sensor';
 import { Device } from 'src/models/thing';
 import { BEFetcherService } from '../befetcher.service';
@@ -23,7 +23,7 @@ import { MetadataIconService } from '../metadata-icon.service';
     standalone: false
 })
 
-export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
+export class SensorCubeComponent implements OnInit, OnDestroy {
 
   @Input() sensorInput?: { id: string[], visible: boolean, preloaded?: UiSensor[] };
   @Input() params?: DashboardParams;
@@ -79,12 +79,6 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
         this.addData(msg);
       }
     }
-  }
-
-  onDetailsClick(): void {
-  }
-
-  ngOnChanges(changes: SimpleChanges): void {
   }
 
   ngOnInit(): void {
@@ -403,7 +397,7 @@ export class SensorCubeComponent implements OnInit, OnChanges, OnDestroy {
 
   openOverlay() {
     if (this.isSoloSensor()) {
-      const dialogRef = this.dialog.open(SensorDetailComponent, {
+      this.dialog.open(SensorDetailComponent, {
         width: '70%',
         height: '80%',
         data: { sensor: this.sensors[0].sensor, thresholds: this.thresholds, latestVal: this.sensors[0].latestVal },

@@ -6,11 +6,17 @@ using Conectify.Database.Models.Values;
 using Conectify.Server.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Reflection;
 
 [Route("api/[controller]")]
 [ApiController]
 public class SystemController(ConectifyDb database, IDataService dataService) : ControllerBase
 {
+    // The version from Directory.Build.props, without the "+commit" suffix the SDK appends.
+    private static readonly string AppVersion =
+        (typeof(SystemController).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown")
+        .Split('+')[0];
+
     [HttpGet("Ping")]
     public string GetPing()
     {
@@ -20,7 +26,7 @@ public class SystemController(ConectifyDb database, IDataService dataService) : 
     [HttpGet("Version")]
     public string Version()
     {
-        return "1.0.1";
+        return AppVersion;
     }
 
     [HttpGet("Time")]
@@ -50,7 +56,8 @@ public class SystemController(ConectifyDb database, IDataService dataService) : 
         {
             return "Database is not empty!";
         }
-        for (int d = 0; d < random.Next(5); d++)
+        var deviceCount = random.Next(1, 5);
+        for (int d = 0; d < deviceCount; d++)
         {
             var deviceId = Guid.NewGuid();
             database.Devices.Add(new Device()
@@ -62,7 +69,8 @@ public class SystemController(ConectifyDb database, IDataService dataService) : 
                 IsKnown = true,
             });
 
-            for (int i = 0; i < random.Next(2, 15); i++)
+            var sensorCount = random.Next(2, 15);
+            for (int i = 0; i < sensorCount; i++)
             {
                 var sensorId = Guid.NewGuid();
                 database.Sensors.Add(new Sensor()
@@ -84,8 +92,7 @@ public class SystemController(ConectifyDb database, IDataService dataService) : 
                         SourceDeviceId = deviceId,
                     });
                 }
-                for (int v = 0; v < random.Next(); v++) { }
-                database.Events.Add(new Database.Models.Values.Event()
+                database.Events.Add(new Event()
                 {
                     Id = Guid.NewGuid(),
                     Name = "Test value",
@@ -96,7 +103,6 @@ public class SystemController(ConectifyDb database, IDataService dataService) : 
                     Unit = "Test",
                 });
             }
-            ;
         }
         await database.SaveChangesAsync();
         return "Database seeded";

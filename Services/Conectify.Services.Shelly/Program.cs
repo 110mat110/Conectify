@@ -23,19 +23,21 @@ builder.Services.AddSingleton<WebsocketCache>();
 builder.Services.AddTransient<ShellyFactory>();
 builder.Services.UseConectifyWebsocket<Configuration, DeviceData>();
 builder.Logging.AddRemoteLogging();
-builder.Services.AddTelemetry();
-
 
 var app = builder.Build();
 await app.Services.ConnectToConectifyServer();
 // Configure the HTTP request pipeline.
-if (!app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment())
+{
+    // Swagger in Development only, the same as in the other services.
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+else
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
-    app.UseSwagger();
-    app.UseSwaggerUI();
 }
 
 app.Services.GetRequiredService<IServicesWebsocketClient>().OnIncomingEvent += OnEvent;

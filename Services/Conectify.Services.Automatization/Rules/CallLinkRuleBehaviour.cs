@@ -3,14 +3,15 @@ using Conectify.Services.Automatization.Models.ApiModels;
 using Conectify.Services.Automatization.Models.Database;
 using Conectify.Services.Automatization.Models.DTO;
 using Conectify.Services.Library;
-using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
-using static Conectify.Services.Automatization.Rules.OutputRuleBehaviour;
+using System.Globalization;
 
 namespace Conectify.Services.Automatization.Rules;
 
 public class CallLinkRuleBehavior(IServiceProvider serviceProvider) : IRuleBehavior
 {
+    // Shared - a new HttpClient per call (never disposed) used up sockets.
+    private static readonly HttpClient Client = new();
 
     public MinMaxDef Outputs => new(0, 0, 0);
 
@@ -27,12 +28,11 @@ public class CallLinkRuleBehavior(IServiceProvider serviceProvider) : IRuleBehav
         var address = options?.Http ?? throw new Exception("Invalid URL");
         var valueInput = masterRule.Inputs.FirstOrDefault(x => x.Type == InputTypeEnum.Value);
         var valueEvent = valueInput is null ? null : await valueInput.GetEvent(serviceProvider);
-        address = address.Replace("{numericValue}", valueEvent?.NumericValue.ToString() ?? string.Empty);
-        address = address.Replace("{stringValue}", valueEvent?.StringValue.ToString() ?? string.Empty);
+        // Invariant culture: "1.5" in a URL, never "1,5".
+        address = address.Replace("{numericValue}", valueEvent?.NumericValue?.ToString(CultureInfo.InvariantCulture) ?? string.Empty);
+        address = address.Replace("{stringValue}", valueEvent?.StringValue ?? string.Empty);
 
-
-        HttpClient client = new HttpClient();
-        _ =  await client.GetAsync(address, ct);
+        using var response = await Client.GetAsync(address, ct);
     }
 
     public Guid GetId() => Guid.Parse("dbb05c98-9112-460f-be89-7fe399cb5a58");
@@ -47,7 +47,7 @@ public class CallLinkRuleBehavior(IServiceProvider serviceProvider) : IRuleBehav
         var options = JsonConvert.DeserializeObject<CallLinkRuleOptions>(rule.ParametersJson);
 
         rule.Name = $"Call {options?.Http}";
-        rule.Description = $"Will call  {options?.Http}";
+        rule.Description = $"Will call {options?.Http}";
 
         return Task.CompletedTask;
     }

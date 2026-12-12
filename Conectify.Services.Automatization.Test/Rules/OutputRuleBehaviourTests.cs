@@ -78,6 +78,6 @@ public class OutputRuleBehaviourTests
         await behaviour.SetParameters(rule, CancellationToken.None);
 
         Assert.Equal(actuatorName, rule.Name);
-        Assert.Equal($"Destintaion: {actuatorName}", rule.Description);
+        Assert.Equal($"Destination: {actuatorName}", rule.Description);
     }
 }

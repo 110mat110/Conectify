@@ -1,4 +1,5 @@
-﻿using Conectify.Database.Models.Values;
+﻿using System.Collections.Concurrent;
+using Conectify.Database.Models.Values;
 using Conectify.Services.Library;
 using Conectify.Shared.Library;
 
@@ -6,28 +7,23 @@ namespace Conectify.Service.History.Services;
 
 public interface IDeviceCachingService
 {
-    IEnumerable<Guid> GetActiveActuators();
+    Task<IEnumerable<Guid>> GetActiveActuatorsAsync(CancellationToken ct = default);
 
     IEnumerable<Guid> GetActiveSensors();
 
     void ObserveSensorFromEvent(Event value);
 
-    void Reset();
+    Task ResetAsync(CancellationToken ct = default);
 }
 
-public class DeviceCachingService : IDeviceCachingService
+/// <summary>
+/// Written by the websocket events and read by the API at the same time, so both caches are concurrent dictionaries
+/// and are replaced as a whole, never emptied and filled again in place.
+/// </summary>
+public class DeviceCachingService(IConnectorService connectorService, ILogger<DeviceCachingService> logger) : IDeviceCachingService
 {
-    private IDictionary<Guid, DateTime> sensorsCache = new Dictionary<Guid, DateTime>();
-    private readonly IDictionary<Guid, DateTime> actuatorCache = new Dictionary<Guid, DateTime>();
-    private readonly IConnectorService connectorService;
-    private readonly ILogger<DeviceCachingService> logger;
-
-    public DeviceCachingService(IConnectorService connectorService, ILogger<DeviceCachingService> logger)
-    {
-        this.connectorService = connectorService;
-        this.logger = logger;
-        ReloadActuators(Guid.NewGuid());
-    }
+    private ConcurrentDictionary<Guid, DateTime> sensorsCache = new();
+    private ConcurrentDictionary<Guid, DateTime> actuatorCache = new();
 
     public void ObserveSensorFromEvent(Event value)
     {
@@ -35,14 +31,7 @@ public class DeviceCachingService : IDeviceCachingService
         {
             if (value.Type == Constants.Events.Value || value.Type == Constants.Events.Action)
             {
-                if (sensorsCache.ContainsKey(value.SourceId))
-                {
-                    sensorsCache[value.SourceId] = DateTime.UtcNow;
-                }
-                else
-                {
-                    sensorsCache.Add(value.SourceId, DateTime.UtcNow);
-                }
+                sensorsCache[value.SourceId] = DateTime.UtcNow;
             }
         }, value.Id, "Observing sensor from event");
     }
@@ -50,40 +39,41 @@ public class DeviceCachingService : IDeviceCachingService
     public IEnumerable<Guid> GetActiveSensors()
     {
         ReloadSensors(Guid.NewGuid());
-        return sensorsCache.Keys;
+        return [.. sensorsCache.Keys];
     }
 
-    public IEnumerable<Guid> GetActiveActuators()
+    public async Task<IEnumerable<Guid>> GetActiveActuatorsAsync(CancellationToken ct = default)
     {
-        ReloadActuators(Guid.NewGuid());
-        return actuatorCache.Keys;
+        await ReloadActuators(Guid.NewGuid(), ct);
+        return [.. actuatorCache.Keys];
     }
 
-    public void Reset()
+    public async Task ResetAsync(CancellationToken ct = default)
     {
         var tracingId = Guid.NewGuid();
-        Tracing.Trace(() =>
+        await Tracing.Trace(async () =>
         {
             ReloadSensors(tracingId);
-            ReloadActuators(tracingId);
+            await ReloadActuators(tracingId, ct);
         }, tracingId, "Reset device cache");
-
     }
 
-    private void ReloadActuators(Guid traceId)
+    private Task ReloadActuators(Guid traceId, CancellationToken ct)
     {
-        Tracing.Trace(() =>
+        return Tracing.Trace(async () =>
         {
-            actuatorCache.Clear();
-
-            foreach (var result in connectorService.LoadAllActuators().Result)
+            try
             {
-                actuatorCache.TryAdd(result.Id, DateTime.UtcNow);
+                var actuators = await connectorService.LoadAllActuators(ct);
+                actuatorCache = new ConcurrentDictionary<Guid, DateTime>(actuators.DistinctBy(x => x.Id).Select(x => KeyValuePair.Create(x.Id, DateTime.UtcNow)));
+                logger.LogInformation("ReloadActuators: loaded {Count} actuator(s) into cache", actuatorCache.Count);
             }
-
-            logger.LogInformation("ReloadActuators: loaded {Count} actuator(s) into cache", actuatorCache.Count);
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The server is not reachable - the last known list is better than none.
+                logger.LogWarning(ex, "ReloadActuators: could not load actuators, keeping {Count} cached", actuatorCache.Count);
+            }
         }, traceId, "Reload Actuators");
-
     }
 
     private void ReloadSensors(Guid traceId)
@@ -92,7 +82,7 @@ public class DeviceCachingService : IDeviceCachingService
         {
             var yesterday = DateTime.UtcNow.AddDays(-1);
             var before = sensorsCache.Count;
-            sensorsCache = sensorsCache.Where(sensor => sensor.Value.CompareTo(yesterday) >= 0).ToDictionary(x => x.Key, x => x.Value);
+            sensorsCache = new ConcurrentDictionary<Guid, DateTime>(sensorsCache.Where(sensor => sensor.Value >= yesterday));
             logger.LogInformation("ReloadSensors: {After} active sensor(s) ({Evicted} evicted)", sensorsCache.Count, before - sensorsCache.Count);
         }, traceId, "Reload Sensors");
     }

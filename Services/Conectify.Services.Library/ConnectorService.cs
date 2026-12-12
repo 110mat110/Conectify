@@ -115,7 +115,8 @@ public class ConnectorService(ILogger<ConnectorService> logger, ConfigurationBas
     public async Task<IEnumerable<Actuator>> LoadAllActuators(CancellationToken ct = default)
     {
         var apiModels = await GetAsync<IEnumerable<ApiActuator>>("{0}/api/actuators/all", ct);
-        return mapper.Map<IEnumerable<Actuator>>(apiModels);
+        // Empty, never null, when the server did not answer.
+        return apiModels is null ? [] : mapper.Map<IEnumerable<Actuator>>(apiModels);
     }
 
     public async Task<ApiActuator?> LoadActuator(Guid id, CancellationToken ct = default)
@@ -136,13 +137,13 @@ public class ConnectorService(ILogger<ConnectorService> logger, ConfigurationBas
     public async Task<IEnumerable<Actuator>> LoadActuatorsPerDevice(Guid deviceId, CancellationToken ct = default)
     {
         var apiModels = await GetAsync<IEnumerable<ApiActuator>>("{0}/api/actuators/by-device/" + deviceId.ToString(), ct);
-        return mapper.Map<IEnumerable<Actuator>>(apiModels);
+        return apiModels is null ? [] : mapper.Map<IEnumerable<Actuator>>(apiModels);
     }
 
     public async Task<IEnumerable<Sensor>> LoadSensorsPerDevice(Guid deviceId, CancellationToken ct = default)
     {
         var apiModels = await GetAsync<IEnumerable<ApiSensor>>("{0}/api/sensors/by-device/" + deviceId.ToString(), ct);
-        return mapper.Map<IEnumerable<Sensor>>(apiModels);
+        return apiModels is null ? [] : mapper.Map<IEnumerable<Sensor>>(apiModels);
     }
 
     public async Task<ApiEvent?> LoadLastValue(Guid sensorId, CancellationToken ct = default)
@@ -150,50 +151,42 @@ public class ConnectorService(ILogger<ConnectorService> logger, ConfigurationBas
         return await GetAsync<ApiEvent>("{0}/api/sensors/lastValue/" + sensorId.ToString(), ct);
     }
 
-    private async Task<bool> PostAsync<T>(T objectToSend, string urlSuffix, CancellationToken ct = default) where T : IApiModel
+    /// <summary>The server URL with the suffix, without the doubled slashes a trailing "/" in the configuration made.</summary>
+    private string BuildUrl(string urlSuffix)
     {
         var finalURL = string.Format(urlSuffix, configuration.ServerUrl);
-        var serializedApiModel = JsonConvert.SerializeObject(objectToSend);
-        finalURL = finalURL.Replace("//", "/").Replace(@"\\", @"\").Replace("http:/", "http://").Replace("https:/", "https://");
-        logger.LogInformation("Post to: {finalURL} with content; {serializedApiModel}", finalURL, serializedApiModel);
-
-        using var client = httpProvider.HttpClient;
-        var message = new HttpRequestMessage(HttpMethod.Post, finalURL)
-        {
-            Content = new StringContent(serializedApiModel, Encoding.UTF8, "application/json")
-        };
-        var response = await client.SendAsync(message, ct);
-        return response.IsSuccessStatusCode;
+        return finalURL.Replace("//", "/").Replace(@"\\", @"\").Replace("http:/", "http://").Replace("https:/", "https://");
     }
 
-    private async Task<TResult?> PostAsync<T, TResult>(T objectToSend, string urlSuffix, CancellationToken ct = default) where T : IApiModel
+    private async Task<bool> PostAsync<T>(T objectToSend, string urlSuffix, CancellationToken ct = default) where T : IApiModel
     {
-        var finalURL = string.Format(urlSuffix, configuration.ServerUrl);
+        var finalURL = BuildUrl(urlSuffix);
         var serializedApiModel = JsonConvert.SerializeObject(objectToSend);
-        finalURL = finalURL.Replace("//", "/").Replace(@"\\", @"\").Replace("http:/", "http://").Replace("https:/", "https://");
         logger.LogInformation("Post to: {finalURL} with content; {serializedApiModel}", finalURL, serializedApiModel);
 
-        using var client = httpProvider.HttpClient;
-        var message = new HttpRequestMessage(HttpMethod.Post, finalURL)
+        using var message = new HttpRequestMessage(HttpMethod.Post, finalURL)
         {
             Content = new StringContent(serializedApiModel, Encoding.UTF8, "application/json")
         };
-        var result = await client.SendAsync(message, ct);
-        var jsonResult = await result.Content.ReadAsStringAsync(ct);
-
-        return JsonConvert.DeserializeObject<TResult>(jsonResult);
+        using var response = await httpProvider.HttpClient.SendAsync(message, ct);
+        return response.IsSuccessStatusCode;
     }
 
     private async Task<T?> GetAsync<T>(string urlSuffix, CancellationToken ct = default)
     {
-        var finalURL = string.Format(urlSuffix, configuration.ServerUrl);
-        finalURL = finalURL.Replace("//", "/").Replace(@"\\", @"\").Replace("http:/", "http://").Replace("https:/", "https://");
+        var finalURL = BuildUrl(urlSuffix);
         logger.LogInformation("Get from: {finalURL}", finalURL);
 
-        using var client = httpProvider.HttpClient;
-        var result = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, finalURL), ct);
-        var jsonResult = await result.Content.ReadAsStringAsync(ct);
+        using var message = new HttpRequestMessage(HttpMethod.Get, finalURL);
+        using var result = await httpProvider.HttpClient.SendAsync(message, ct);
+        if (!result.IsSuccessStatusCode)
+        {
+            // An error page is not the model - read as one it became an object full of defaults.
+            logger.LogWarning("Get from {finalURL} failed: {StatusCode}", finalURL, result.StatusCode);
+            return default;
+        }
 
+        var jsonResult = await result.Content.ReadAsStringAsync(ct);
         return JsonConvert.DeserializeObject<T>(jsonResult);
     }
 

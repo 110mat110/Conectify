@@ -95,4 +95,28 @@ public class SharedDataServiceTest
         Assert.Equal(10, result?.NumericValue);
     }
 
+    [Theory]
+    [InlineData("He said \"hi\"")]
+    [InlineData(@"C:\temp\file.txt")]
+    [InlineData("first line\nsecond line")]
+    [InlineData("{\"embedded\":\"json\"}")]
+    public void ItShallKeepStringValueIntactThroughJson(string stringValue)
+    {
+        // The server sends every event to the devices with ToJson; quotes, backslashes and new lines
+        // in a value must arrive as they were sent, not as JSON that cannot be read.
+        var json = new WebsocketEvent()
+        {
+            Id = Guid.NewGuid(),
+            Name = "Message",
+            SourceId = Guid.NewGuid(),
+            StringValue = stringValue,
+            Type = nameof(Event),
+            Unit = string.Empty,
+        }.ToJson();
+
+        var result = SharedDataService.DeserializeJson(json);
+
+        Assert.Equal(stringValue, result?.StringValue);
+    }
+
 }

@@ -1,0 +1,6 @@
+<Project>
+  <!-- One version for every project of the solution - the server reports it on /api/system/version. -->
+  <PropertyGroup>
+    <Version>2.0.0</Version>
+  </PropertyGroup>
+</Project>

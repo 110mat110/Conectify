@@ -1,110 +1,163 @@
 ﻿using Conectify.Database;
 using Conectify.Database.Models.SmartThings;
+using Conectify.Database.Models.Values;
 using Conectify.Services.Library;
 using Conectify.Services.SmartThings.Models;
 using Conectify.Shared.Library;
 using Conectify.Shared.Library.Models;
-using Conectify.Shared.Library.Models.Values;
 using Conectify.Shared.Library.Models.Websocket;
 using Conectify.Shared.Services;
 using Microsoft.EntityFrameworkCore;
-using System.ComponentModel;
-using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Text;
+using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Conectify.Services.SmartThings.Services;
 
-public class SmartThingsService(SmartThingsConfiguration smartThingsConfiguration, IServicesWebsocketClient websocket, IConnectorService connectorService, SmartThingsAuthService smartThingsAuthService, ConectifyDb context)
+/// <summary>
+/// Bridges SmartThings and Conectify: registers the SmartThings devices with their temperature,
+/// humidity and switch capabilities as sensors, reports their values, and turns a switch on or off
+/// when Conectify sends an Action to it.
+/// </summary>
+public class SmartThingsService(HttpClient httpClient, SmartThingsConfiguration smartThingsConfiguration, IServicesWebsocketClient websocket, IConnectorService connectorService, SmartThingsAuthService smartThingsAuthService, ConectifyDb context, ILogger<SmartThingsService> logger)
 {
+    /// <summary>The SmartThings API; the HttpClient of this service is registered with it as BaseAddress.</summary>
+    public static readonly Uri ApiAddress = new("https://api.smartthings.com/v1/");
+
+    public const string SwitchCapability = "switch";
+    private const string TemperatureCapability = "temperatureMeasurement";
+    private const string HumidityCapability = "relativeHumidityMeasurement";
+    private static readonly string[] SupportedCapabilities = [TemperatureCapability, HumidityCapability, SwitchCapability];
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, HttpContent? content, CancellationToken cancellationToken)
+    {
+        var accessToken = await smartThingsAuthService.GetAccessTokenAsync(smartThingsConfiguration.ClientId, smartThingsConfiguration.ClientSecret);
+        using var request = new HttpRequestMessage(method, url) { Content = content };
+        request.Headers.Authorization = new AuthenticationHeaderValue(scheme: "Bearer", accessToken);
+        return await httpClient.SendAsync(request, cancellationToken);
+    }
+
     public async Task RegisterAllDevices(CancellationToken cancellationToken)
     {
-        HttpClient httpClient = new();
-        var accessToken = await smartThingsAuthService.GetAccessTokenAsync(smartThingsConfiguration.ClientId, smartThingsConfiguration.ClientSecret);
-
-        httpClient.BaseAddress = new Uri("https://api.smartthings.com/v1/");
-        httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(scheme: "Bearer", accessToken);
-        var response = await httpClient.GetAsync("devices");
+        using var response = await SendAsync(HttpMethod.Get, "devices", null, cancellationToken);
         response.EnsureSuccessStatusCode();
 
-        var json = await response.Content.ReadAsStringAsync();
-
-        var devices = JsonSerializer.Deserialize<SmartThingsDeviceResponse>(json,
-            new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true
-            });
+        var json = await response.Content.ReadAsStringAsync(cancellationToken);
+        var devices = JsonSerializer.Deserialize<SmartThingsDeviceResponse>(json, JsonOptions);
 
         foreach (var device in devices?.Items ?? [])
         {
+            var label = string.IsNullOrWhiteSpace(device.Label) ? device.Name : device.Label;
             var conectifyDevice = new ApiDevice()
             {
                 Id = device.DeviceId,
-                Name = device.Label,
-                IPAdress = WebFunctions.GetIPAdress(),
+                Name = label,
+                // The device has no address of its own here; this is the service that reaches it.
+                IPAdress = smartThingsConfiguration.ExternalAddress,
                 MacAdress = WebFunctions.GetMacAdress(),
             };
 
             List<ApiSensor> sensors = [];
-            List<ApiActuator> actuators = [];
-
-            string[] capabilities = ["temperatureMeasurement", "relativeHumidityMeasurement", "switch"];
-            foreach (string capability in capabilities) {
+            foreach (string capability in SupportedCapabilities)
+            {
                 var sensor = await GenerateSensor(device, capability, cancellationToken);
                 if (sensor != null)
                 {
                     sensors.Add(sensor);
                 }
             }
-            var switchSensor = sensors.FirstOrDefault(x => x.Name == "switch");
-            if (switchSensor != null)
-            {
-                var switchActuator = new ApiActuator()
-                {
-                    Id = switchSensor.Id,
-                    Name = switchSensor.Name,
-                    SensorId = switchSensor.Id,
-                    SourceDeviceId = device.DeviceId,
-                };
 
-                actuators.Add(switchActuator);
-            }
+            // The switch is driven by this service, so its actuator belongs to the service's own device.
+            // The server delivers an Action to whoever owns the actuator - registered under the SmartThings
+            // device, which has no connection of its own, the commands went nowhere.
+            List<ApiActuator> actuators = sensors
+                .Where(x => x.Name == SwitchCapability)
+                .Select(x => new ApiActuator()
+                {
+                    Id = x.Id,
+                    Name = $"{label} switch",
+                    SensorId = x.Id,
+                    SourceDeviceId = smartThingsConfiguration.DeviceId,
+                })
+                .ToList();
 
             await connectorService.RegisterDevice(conectifyDevice, sensors, actuators, cancellationToken);
-
         }
     }
 
     public async Task RefreshAllCapabilities(CancellationToken ct)
     {
-        var allCapabilities = await context.SmartThings.ToListAsync(ct);
+        var allCapabilities = await context.SmartThings.AsNoTracking().ToListAsync(ct);
 
         foreach (var capability in allCapabilities)
         {
-            var result = await RequestCapability(capability, ct);
-
-            if(result != null)
+            try
             {
-                await websocket.SendMessageAsync(result, ct);
+                var result = await RequestCapability(capability, ct);
+
+                if (result != null)
+                {
+                    await websocket.SendMessageAsync(result, ct);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // One device that answers nonsense must not keep the others from being refreshed.
+                logger.LogWarning(ex, "Refreshing {Capability} of device {DeviceId} failed", capability.Capability, capability.DeviceId);
             }
         }
     }
 
+    /// <summary>
+    /// Turns a SmartThings switch on (any non-zero value) or off (0) when the event is an Action for one
+    /// of the switches this service registered. Anything else is not for SmartThings and is ignored.
+    /// </summary>
+    /// <returns>True when SmartThings took the command.</returns>
+    public async Task<bool> HandleActionAsync(Event evnt, CancellationToken ct)
+    {
+        if (evnt.Type != Constants.Events.Action || evnt.DestinationId is not Guid actuatorId)
+        {
+            return false;
+        }
+
+        var capability = await context.SmartThings.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == actuatorId && x.Capability == SwitchCapability, ct);
+        if (capability is null)
+        {
+            logger.LogWarning("Action {EventId} is for {ActuatorId}, which is not a SmartThings switch", evnt.Id, actuatorId);
+            return false;
+        }
+
+        var state = evnt.NumericValue is float value && value != 0 ? "on" : "off";
+        var command = new
+        {
+            commands = new[] { new { component = "main", capability = SwitchCapability, command = state } },
+        };
+
+        using var response = await SendAsync(HttpMethod.Post, $"devices/{capability.DeviceId}/commands", JsonContent.Create(command), ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            logger.LogWarning("SmartThings refused to switch device {DeviceId} {State}: {StatusCode} - {Body}",
+                capability.DeviceId, state, response.StatusCode, await response.Content.ReadAsStringAsync(ct));
+            return false;
+        }
+
+        // Shown right away instead of after the next refresh - which reads the real state a minute later anyway.
+        await websocket.SendMessageAsync(SwitchEvent(capability, state, DateTimeOffset.UtcNow), ct);
+        return true;
+    }
+
     public async Task<WebsocketEvent?> RequestCapability(SmartThing capability, CancellationToken cancellationToken)
     {
-        HttpClient httpClient = new();
-        var accessToken = await smartThingsAuthService.GetAccessTokenAsync(smartThingsConfiguration.ClientId, smartThingsConfiguration.ClientSecret);
-
-        httpClient.BaseAddress = new Uri("https://api.smartthings.com/v1/");
-        httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(scheme: "Bearer", accessToken);
-
         var url = $"devices/{capability.DeviceId}/components/main/capabilities/{capability.Capability}/status";
-        var response = await httpClient.GetAsync(url);
+        using var response = await SendAsync(HttpMethod.Get, url, null, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
-            Console.WriteLine($"❌ Error: {response.StatusCode} - {await response.Content.ReadAsStringAsync(cancellationToken)}");
+            logger.LogWarning("SmartThings refused {Capability} of device {DeviceId}: {StatusCode} - {Body}",
+                capability.Capability, capability.DeviceId, response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken));
             return null;
         }
 
@@ -112,60 +165,49 @@ public class SmartThingsService(SmartThingsConfiguration smartThingsConfiguratio
 
         return capability.Capability switch
         {
-            "temperatureMeasurement" => DecodeTemperature(json, capability),
-            "relativeHumidityMeasurement" => decodeHumidity(json, capability),
-            "switch" => decodeSwitch(json, capability),
+            TemperatureCapability => DecodeTemperature(json, capability),
+            HumidityCapability => DecodeHumidity(json, capability),
+            SwitchCapability => DecodeSwitch(json, capability),
             _ => null,
         };
     }
 
-    private WebsocketEvent? decodeSwitch(string json, SmartThing capability)
+    private static WebsocketEvent SwitchEvent(SmartThing capability, string state, DateTimeOffset timestamp) => new()
     {
-        var @switch = JsonSerializer.Deserialize<SmartThingsSwitchResponse>(json,
-    new JsonSerializerOptions
-    {
-        PropertyNameCaseInsensitive = true
-    }) ?? throw new Exception("Switch is null");
+        SourceId = capability.Id,
+        Name = "Status",
+        Type = Constants.Events.Value,
+        NumericValue = state == "on" ? 1 : 0,
+        StringValue = state,
+        Unit = "",
+        TimeCreated = timestamp.ToUnixTimeMilliseconds()
+    };
 
-        return new WebsocketEvent()
-        {
-            SourceId = capability.Id,
-            Name = "Status",
-            Type = Constants.Events.Value,
-            NumericValue = @switch.@switch.value == "on" ? 1 :0,
-            StringValue = @switch.@switch.value,
-            Unit = "",
-            TimeCreated = @switch.@switch.timestamp.ToUnixTimeMilliseconds()
-        };
+    private static WebsocketEvent DecodeSwitch(string json, SmartThing capability)
+    {
+        var @switch = JsonSerializer.Deserialize<SmartThingsSwitchResponse>(json, JsonOptions) ?? throw new Exception("Switch is null");
+
+        return SwitchEvent(capability, @switch.@switch.value, @switch.@switch.timestamp);
     }
 
-    private WebsocketEvent? decodeHumidity(string json, SmartThing capability)
+    private static WebsocketEvent DecodeHumidity(string json, SmartThing capability)
     {
-        var temperature = JsonSerializer.Deserialize<SmartThingsHumidityResponse>(json,
-    new JsonSerializerOptions
-    {
-        PropertyNameCaseInsensitive = true
-    }) ?? throw new Exception("Humidity is null");
+        var humidity = JsonSerializer.Deserialize<SmartThingsHumidityResponse>(json, JsonOptions) ?? throw new Exception("Humidity is null");
 
         return new WebsocketEvent()
         {
             SourceId = capability.Id,
             Name = "Humidity",
             Type = Constants.Events.Value,
-            NumericValue = temperature.humidity.value,
-            Unit = temperature.humidity.unit,
-            TimeCreated = temperature.humidity.timestamp.ToUnixTimeMilliseconds()
+            NumericValue = humidity.humidity.value,
+            Unit = humidity.humidity.unit,
+            TimeCreated = humidity.humidity.timestamp.ToUnixTimeMilliseconds()
         };
     }
 
-    private WebsocketEvent? DecodeTemperature(string json, SmartThing capability)
+    private static WebsocketEvent DecodeTemperature(string json, SmartThing capability)
     {
-
-        var temperature = JsonSerializer.Deserialize<SmartThingsTemperatureResponse>(json,
-    new JsonSerializerOptions
-    {
-        PropertyNameCaseInsensitive = true
-    }) ?? throw new Exception("Temperature is null");
+        var temperature = JsonSerializer.Deserialize<SmartThingsTemperatureResponse>(json, JsonOptions) ?? throw new Exception("Temperature is null");
 
         return new WebsocketEvent()
         {
@@ -182,7 +224,6 @@ public class SmartThingsService(SmartThingsConfiguration smartThingsConfiguratio
     {
         if (device.Components.SelectMany(x => x.Capabilities.Select(x => x.Id)).Contains(capability))
         {
-
             var existingCapability = await GetCapability(capability, device.DeviceId, cancellationToken);
 
             var sensor = new ApiSensor()
@@ -205,7 +246,7 @@ public class SmartThingsService(SmartThingsConfiguration smartThingsConfiguratio
         var capability = await context.SmartThings.FirstOrDefaultAsync(x => x.Id == sensor.Id, cancellationToken: cancellationToken);
         if (capability == null)
         {
-            await context.SmartThings.AddAsync(new Database.Models.SmartThings.SmartThing { Id = sensor.Id, Capability = sensor.Name, DeviceId = sensor.SourceDeviceId }, cancellationToken);
+            await context.SmartThings.AddAsync(new SmartThing { Id = sensor.Id, Capability = sensor.Name, DeviceId = sensor.SourceDeviceId }, cancellationToken);
         }
         else
         {
@@ -219,6 +260,6 @@ public class SmartThingsService(SmartThingsConfiguration smartThingsConfiguratio
     {
         var result = await context.SmartThings.AsNoTracking().FirstOrDefaultAsync(x => x.Capability == capability && x.DeviceId == deviceId, cancellationToken: ct);
 
-        return result?.Id ?? null;
+        return result?.Id;
     }
 }

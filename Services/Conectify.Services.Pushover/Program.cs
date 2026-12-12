@@ -2,7 +2,6 @@ using Conectify.Services.Library;
 using Conectify.Services.Pushover;
 using Conectify.Shared.Library;
 
-
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -23,11 +22,19 @@ if (app.Environment.IsDevelopment())
 }
 await app.Services.ConnectToConectifyServer();
 var ws = app.Services.GetRequiredService<IServicesWebsocketClient>();
+var config = app.Services.GetRequiredService<Configuration>();
+var logger = app.Services.GetRequiredService<ILogger<Program>>();
+// One client for the process - a new HttpClient per message exhausts sockets.
+var pushoverClient = new HttpClient();
+// An async lambda on an event is async void: an exception that escaped it (Pushover unreachable) would end the process.
 ws.OnIncomingEvent += async (ws_Event) =>
 {
-    var config = app.Services.GetRequiredService<Configuration>();
+    if (config.SensorId != ws_Event.DestinationId)
+    {
+        return;
+    }
 
-    if (config.SensorId == ws_Event.DestinationId)
+    try
     {
         await Tracing.Trace(async () =>
         {
@@ -37,13 +44,18 @@ ws.OnIncomingEvent += async (ws_Event) =>
                 ["user"] = config.ClientKey,
                 ["message"] = ws_Event.StringValue,
             };
-            using var client = new HttpClient();
-            var response = await client.PostAsync("https://api.pushover.net/1/messages.json", new
-            FormUrlEncodedContent(parameters));
+            using var response = await pushoverClient.PostAsync("https://api.pushover.net/1/messages.json", new FormUrlEncodedContent(parameters));
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning("Pushover refused message {EventId}: {StatusCode}", ws_Event.Id, response.StatusCode);
+            }
         }, ws_Event.Id, "Sending to pushover");
     }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Could not send message {EventId} to Pushover", ws_Event.Id);
+    }
 };
-
 
 app.UseHttpsRedirection();
 

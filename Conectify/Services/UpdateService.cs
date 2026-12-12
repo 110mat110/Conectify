@@ -1,4 +1,5 @@
-﻿using System.Net.Http.Headers;
+﻿using System.Globalization;
+using System.Net.Http.Headers;
 using Conectify.Database;
 using Conectify.Database.Models.Values;
 using Conectify.Shared.Library;
@@ -17,6 +18,12 @@ public interface IUpdateService
 
 public class UpdateService(ConectifyDb conectifyDb, Configuration configuration, IServiceScopeFactory serviceScopeFactory, ILogger<UpdateService> logger) : IUpdateService
 {
+    private const string BuildsOwner = "110mat110";
+    private const string BuildsRepo = "ConectifyBuilds";
+
+    // One client for the process - a new HttpClient per request exhausts sockets.
+    private static readonly HttpClient GitHubClient = CreateGitHubClient();
+
     public async Task RegisterDeviceAsync(Guid deviceId, string softwareName, string chipVersion, CancellationToken ct = default)
     {
         var fullSwName = $"{softwareName}-{chipVersion}";
@@ -24,7 +31,7 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
 
         if (!await conectifyDb.DeviceVersions.AnyAsync(x => x.DeviceId == deviceId, ct) && await conectifyDb.Devices.AnyAsync(x => x.Id == deviceId, ct))
         {
-            var software = conectifyDb.Softwares.FirstOrDefault(x => x.Name == fullSwName);
+            var software = await conectifyDb.Softwares.FirstOrDefaultAsync(x => x.Name == fullSwName, ct);
 
             if (software != null)
             {
@@ -45,7 +52,8 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
 
         if (software is not null)
         {
-            var swVersion = software.Software.Versions.OrderBy(x => x.ReleaseDate).FirstOrDefault();
+            // The newest build - an update is offered when it was released after the device was last updated.
+            var swVersion = software.Software.Versions.OrderByDescending(x => x.ReleaseDate).FirstOrDefault();
 
             if (swVersion is not null && swVersion.ReleaseDate > software.LastUpdate)
             {
@@ -71,8 +79,6 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
 
     public async Task<string> GetLatestVersionFromGit()
     {
-        string owner = "110mat110";
-        string repo = "ConectifyBuilds";
         string token = configuration.GitToken; // GitHub personal access token for authentication
 
         if (string.IsNullOrEmpty(token))
@@ -83,7 +89,7 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
         try
         {
             // List files in the repository
-            var files = await ListFiles(owner, repo, token);
+            var files = await ListFiles(token);
 
             foreach (var folder in files.Where(f => f["type"]!.ToString() == "dir"))
             {
@@ -91,8 +97,15 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
                 logger.LogInformation("GetLatestVersionFromGit: processing folder {FilePath}", filePath);
 
                 // Get last modification date for each file
-                var lastModifiedDate = await GetLastModifiedDate(owner, repo, filePath, token);
-                var date = DateTime.Parse(lastModifiedDate).ToUniversalTime();
+                var lastModifiedDate = await GetLastModifiedDate(filePath, token);
+                if (lastModifiedDate is null)
+                {
+                    logger.LogWarning("GetLatestVersionFromGit: no commits found for folder {FilePath}", filePath);
+                    continue;
+                }
+
+                var date = lastModifiedDate.Value;
+                var url = BuildUrl(filePath);
                 var sw = await conectifyDb.Softwares.Include(x => x.Versions).FirstOrDefaultAsync(x => x.Name == filePath);
                 if (sw is not null)
                 {
@@ -103,7 +116,7 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
                             Id = Guid.NewGuid(),
                             ReleaseDate = date,
                             Software = sw,
-                            Url = $"https://raw.githubusercontent.com/110mat110/{repo}/main/{filePath}/{filePath}.bin"
+                            Url = url
                         });
                     }
                 }
@@ -119,7 +132,7 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
                             {
                                 Id = Guid.NewGuid(),
                                 ReleaseDate = date,
-                                Url = $"https://raw.githubusercontent.com/110mat110/{repo}/main/{filePath}/{filePath}.bin"
+                                Url = url
                             }
                         ]
                     };
@@ -134,9 +147,8 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
             return "git error";
         }
 
-        foreach (var device in await conectifyDb.DeviceVersions.Include(x => x.Device).ToListAsync())
+        foreach (var device in await conectifyDb.DeviceVersions.ToListAsync())
         {
-
             var command = new Event()
             {
                 Type = Constants.Events.Command,
@@ -150,7 +162,7 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
                 StringValue = string.Empty
             };
 
-            using var scope = serviceScopeFactory.CreateAsyncScope();
+            await using var scope = serviceScopeFactory.CreateAsyncScope();
 
             var dataService = scope.ServiceProvider.GetRequiredService<IDataService>();
 
@@ -160,40 +172,46 @@ public class UpdateService(ConectifyDb conectifyDb, Configuration configuration,
         return "done";
     }
 
-    static async Task<JArray> ListFiles(string owner, string repo, string token)
+    private static string BuildUrl(string filePath)
+        => $"https://raw.githubusercontent.com/{BuildsOwner}/{BuildsRepo}/main/{filePath}/{filePath}.bin";
+
+    private static HttpClient CreateGitHubClient()
     {
-        string url = $"https://api.github.com/repos/{owner}/{repo}/contents/";
-        using var client = new HttpClient();
+        var client = new HttpClient();
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Mozilla", "5.0"));
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-        HttpResponseMessage response = await client.GetAsync(url);
-        response.EnsureSuccessStatusCode();
-
-        string content = await response.Content.ReadAsStringAsync();
-        return JArray.Parse(content); // Return list of files as a JArray
+        return client;
     }
 
-    static async Task<string> GetLastModifiedDate(string owner, string repo, string filePath, string token)
+    private static async Task<JArray> GetGitHubArray(string url, string token)
     {
-        string url = $"https://api.github.com/repos/{owner}/{repo}/commits?path={filePath}";
-        using var client = new HttpClient();
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Mozilla", "5.0"));
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        HttpResponseMessage response = await client.GetAsync(url);
+        using HttpResponseMessage response = await GitHubClient.SendAsync(request);
         response.EnsureSuccessStatusCode();
 
         string content = await response.Content.ReadAsStringAsync();
-        JArray commits = JArray.Parse(content);
+        return JArray.Parse(content);
+    }
 
-        if (commits.Count > 0)
+    private static Task<JArray> ListFiles(string token)
+        => GetGitHubArray($"https://api.github.com/repos/{BuildsOwner}/{BuildsRepo}/contents/", token);
+
+    /// <summary>UTC date of the last commit touching the folder, null when it has none.</summary>
+    private static async Task<DateTime?> GetLastModifiedDate(string filePath, string token)
+    {
+        JArray commits = await GetGitHubArray($"https://api.github.com/repos/{BuildsOwner}/{BuildsRepo}/commits?path={filePath}", token);
+
+        if (commits.Count == 0)
         {
-            var lastCommit = commits[0];
-            var commitDate = lastCommit["commit"]!["committer"]!["date"]!.ToString();
-            return commitDate; // Return the last commit date for the file
+            return null;
         }
 
-        return "No commits found";
+        var dateToken = commits[0]["commit"]!["committer"]!["date"]!;
+        // Json.NET has usually parsed the ISO date already; otherwise parse it independently of the server culture.
+        var date = dateToken.Type == JTokenType.Date
+            ? dateToken.Value<DateTime>()
+            : DateTime.Parse(dateToken.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+        return date.ToUniversalTime();
     }
 }

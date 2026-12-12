@@ -26,6 +26,6 @@ async void Timer_ElapsedAsync(object? sender, ElapsedEventArgs e)
 }
 
 Timer_ElapsedAsync(null, null!);
-app.UseHealthChecks("/health");
+// /health is mapped by UseConectifyWebsocket (HealthcheckStartupFilter).
 
 app.Run();

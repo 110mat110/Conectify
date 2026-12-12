@@ -5,7 +5,6 @@ import { AppRoutingModule } from './app-routing.module';
 import { AppComponent } from './app.component';
 import { SensorOverviewComponent } from './sensor-overview/sensor-overview.component';
 import { HttpBackend, provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
-import { DebugMessagesComponent } from './debug-messages/debug-messages.component';
 import { SensorCubeComponent } from './sensor-cube/sensor-cube.component';
 import { ActuatorCubeComponent } from './actuator-cube/actuator-cube.component';
 import { ActuatorOverviewComponent } from './actuator-overview/actuator-overview.component';
@@ -33,10 +32,8 @@ import { MetadataComponent } from './metadata/metadata.component';
 import {MatListModule} from '@angular/material/list';
 import {MatButtonModule} from '@angular/material/button';
 import {MatSelectModule} from '@angular/material/select';
-import { LastValueComponent } from './last-value/last-value.component';
 import {MatToolbarModule} from '@angular/material/toolbar';
 import { AutSetTimeComponent } from './aut-inner-components/aut-set-time/aut-set-time.component';
-import { AutEachTimeComponent } from './aut-inner-components/aut-each-time/aut-each-time.component';
 import { AutSetValueComponent } from './aut-inner-components/aut-set-value/aut-set-value.component';
 import { AutDecisionComponent } from './aut-inner-components/aut-decision/aut-decision.component';
 import { AutAndComponent } from './aut-inner-components/aut-and/aut-and.component';
@@ -64,7 +61,6 @@ import { ServiceWorkerModule } from '@angular/service-worker';
 @NgModule({ declarations: [
         AppComponent,
         SensorOverviewComponent,
-        DebugMessagesComponent,
         SensorCubeComponent,
         ActuatorCubeComponent,
         ActuatorOverviewComponent,
@@ -81,10 +77,8 @@ import { ServiceWorkerModule } from '@angular/service-worker';
         AutChangeDestinationComponent,
         SelectDestinationActuatorOverlayComponent,
         MetadataComponent,
-        LastValueComponent,
         AutUserInputComponent,
         AutSetTimeComponent,
-        AutEachTimeComponent,
         AutSetValueComponent,
         AutDecisionComponent,
         AutHttpCallComponent,

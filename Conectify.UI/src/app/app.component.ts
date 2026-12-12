@@ -1,70 +1,80 @@
-import { Component, ElementRef, OnInit, SimpleChanges, ViewChild, ChangeDetectionStrategy } from '@angular/core';
-import { Message, WebsocketService } from './websocket.service';
-import { environment } from 'src/environments/environment';
-import { OnChanges } from '@angular/core';
-import { Input } from '@angular/core';
-import { FormControl, FormGroup } from '@angular/forms';
-import { BEFetcherService } from './befetcher.service';
-import { CookieService } from 'ngx-cookie-service';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Location } from '@angular/common';
 import { Router } from '@angular/router';
+import { CookieService } from 'ngx-cookie-service';
+import { WebsocketService } from './websocket.service';
+import { BEFetcherService } from './befetcher.service';
 
+const ANONYMOUS = "anonymous";
 
 @Component({
     selector: 'app-root',
     templateUrl: './app.component.html',
     styleUrls: ['./app.component.css'],
-    providers: [WebsocketService],
+    // No own WebsocketService: the root one is shared by every page and dialog, so there is one connection.
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class AppComponent {
-  title = 'Conectify';
-  received: string[] = [];
-  username: string = "anonymous";
-  showDasboard: boolean = false;
+export class AppComponent implements OnInit {
+  username: string = ANONYMOUS;
+  showDashboard: boolean = false;
   isLoggedIn: boolean = false;
-  wsStatus: any = this.websocketService.status;
-  constructor(private websocketService: WebsocketService, private befetcher: BEFetcherService, private cookieService: CookieService, private router: Router) {
+  // The page the app was opened on (a bookmark, a refresh), shown once the user is known instead of the start page.
+  private requestedPath?: string;
+
+  constructor(private websocketService: WebsocketService, private befetcher: BEFetcherService, private cookieService: CookieService,
+    private router: Router, private location: Location) {
   }
 
   ngOnInit() {
-    this.router.navigate(['/actuators'])
-    const token = this.cookieService.get('userToken');
+    const path = this.location.path();
+    if (path && path !== '/loading') {
+      this.requestedPath = path;
+    }
+    // Pages need the user id (the websocket, the dashboards) - wait for it on the loading page.
+    this.router.navigate(['/loading']);
 
+    const token = this.cookieService.get('userToken');
     if (token) {
       this.username = token;
     }
 
-    this.initilize();
+    this.initialize();
   }
 
-  initilize(){
-    this.showDasboard = this.username != "anonymous";
-      this.befetcher.getUserId(this.username).subscribe(id => {
-        console.warn("User " + this.username + "has id " + id);
-        
-        this.befetcher.register(id,this.username);
+  private initialize() {
+    this.isLoggedIn = this.username != ANONYMOUS;
+    this.showDashboard = this.isLoggedIn;
+    this.befetcher.getUserId(this.username).subscribe({
+      next: id => {
+        this.befetcher.register(id, this.username);
         this.websocketService.SetId(id);
         this.websocketService.Connect();
+        this.openStartPage();
+      },
+      // The server is not reachable - still leave the loading page, the pages report what they cannot load.
+      error: () => this.openStartPage(),
+    });
+  }
 
-        if(this.isLoggedIn){
-          this.router.navigate(['/dashboard'])
-        } else{
-          this.router.navigate(['/actuators'])
-        }
-      });
-      this.isLoggedIn = this.username != "anonymous";
+  private openStartPage() {
+    const path = this.requestedPath;
+    this.requestedPath = undefined;
+    if (path) {
+      this.router.navigateByUrl(path);
+    } else {
+      this.router.navigate([this.isLoggedIn ? '/dashboard' : '/actuators']);
+    }
   }
 
   login() {
     this.cookieService.set('userToken', this.username, 365);
-
-    this.initilize();
+    this.initialize();
   }
 
   logout() {
     this.cookieService.delete('userToken');
-    this.username = "anonymous";
-    this.initilize();
+    this.username = ANONYMOUS;
+    this.initialize();
   }
 }
