@@ -70,7 +70,12 @@
           } @else if (!loading && device) {
             <p class="muted">This thing has no IP address, so there is no panel to show.</p>
           }
-          @if (!loading && device && !panelFromSource) {
+          @if (sourceUnknown) {
+            <p class="status error">
+              The metadata of this device could not be loaded, so its {{ sourceName }} is not known and the device IP is shown.
+              Reload the page; if it stays, the server's answer for the device metadata is in the browser's network log.
+            </p>
+          } @else if (!loading && device && !panelFromSource) {
             <p class="hint">
               To show another page here, add metadata <b>{{ sourceName }}</b> to the device with the link as string value,
               e.g. <code>&lt;server&gt;:5010/</code>.
@@ -191,7 +196,9 @@
                         }
                       </span>
                     }
-                    @if (target.metadata.length === 0 && target.inherited.length === 0) {
+                    @if (target.loadFailed) {
+                      <span class="status error">Cannot load metadata</span>
+                    } @else if (target.metadata.length === 0 && target.inherited.length === 0) {
                       <span class="muted">No metadata</span>
                     }
                   </div>

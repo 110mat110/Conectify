@@ -11,6 +11,9 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+// The dashboard is shown in the Things page's Panel (Source metadata), which runs on another port -
+// another origin. Antiforgery would send X-Frame-Options: SAMEORIGIN and the browser would refuse the frame.
+builder.Services.AddAntiforgery(options => options.SuppressXFrameOptionsHeader = true);
 builder.Services.AddControllers();
 builder.Services.AddDbContext<ConectifyDb>(options =>
     options.UseNpgsql(

@@ -21,6 +21,8 @@ export interface MetadataTarget {
   metadata: Metadata[];
   /** Device metadata the server adds to a sensor's or actuator's list; shown read-only, they belong to the device row. */
   inherited: Metadata[];
+  /** The server did not answer for this row: its lists are empty because they are unknown, not because it has none. */
+  loadFailed: boolean;
   selected: boolean;
 }
 
@@ -71,6 +73,8 @@ export class DeviceComponent implements OnInit {
   panelLink?: string;
   panelUrl?: SafeResourceUrl;
   panelFromSource = false;
+  /** The device's metadata could not be loaded, so whether it has a Source is not known. */
+  sourceUnknown = false;
 
   readonly sourceName = SOURCE_METADATA;
   readonly serverHost = AdressesService.serverHost();
@@ -149,6 +153,7 @@ export class DeviceComponent implements OnInit {
     this.panelLink = undefined;
     this.panelUrl = undefined;
     this.panelFromSource = false;
+    this.sourceUnknown = false;
   }
 
   private loadThing(id: string): Observable<Thing> {
@@ -180,7 +185,7 @@ export class DeviceComponent implements OnInit {
   }
 
   private static target(kind: MetadataTargetKind, id: string, name: string): MetadataTarget {
-    return { kind, id, name, metadata: [], inherited: [], selected: false };
+    return { kind, id, name, metadata: [], inherited: [], loadFailed: false, selected: false };
   }
 
   /** Reloads metadata of every row; selection stays. */
@@ -190,7 +195,8 @@ export class DeviceComponent implements OnInit {
       return;
     }
 
-    forkJoin(targets.map(t => this.be.getMetadataOf(t.kind, t.id).pipe(catchError(() => of([] as Metadata[])))))
+    // A failed request is null, not an empty list - so the row (and the panel) can tell "none" from "unknown".
+    forkJoin(targets.map(t => this.be.getMetadataOf(t.kind, t.id).pipe(catchError(() => of(null)))))
       .subscribe(lists => {
         if (targets !== this.targets) {
           return; // another thing was opened meanwhile
@@ -199,7 +205,8 @@ export class DeviceComponent implements OnInit {
         const deviceIndex = targets.findIndex(t => t.kind === 'device');
         const deviceMetadataIds = new Set((lists[deviceIndex] ?? []).map(m => m.id));
         targets.forEach((target, i) => {
-          const list = [...lists[i]].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
+          target.loadFailed = !lists[i];
+          const list = [...(lists[i] ?? [])].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
           const isInherited = (m: Metadata) => target.kind !== 'device' && deviceMetadataIds.has(m.id);
           target.metadata = list.filter(m => !isInherited(m));
           target.inherited = list.filter(isInherited);
@@ -210,10 +217,23 @@ export class DeviceComponent implements OnInit {
       });
   }
 
+  /** Name of the Source metadata type, compared without case and surrounding spaces ("Source " typed on the Metadata page counts too). */
+  static isSourceName(name: string | undefined | null): boolean {
+    return name?.trim().toLowerCase() === SOURCE_METADATA.toLowerCase();
+  }
+
+  /** Link of the first Source metadata that has a value: an empty Source does not hide one filled in next to it. */
+  static sourceLink(metadata: Metadata[]): string | undefined {
+    return metadata
+      .filter(m => DeviceComponent.isSourceName(m.name))
+      .map(m => m.stringValue?.trim())
+      .find(link => !!link);
+  }
+
   private updatePanel(): void {
-    const source = this.deviceTarget?.metadata
-      .find(m => m.name?.toLowerCase() === SOURCE_METADATA.toLowerCase())?.stringValue?.trim();
+    const source = DeviceComponent.sourceLink(this.deviceTarget?.metadata ?? []);
     this.panelFromSource = !!source;
+    this.sourceUnknown = !!this.deviceTarget?.loadFailed;
 
     const link = source ? AdressesService.resolveServerLink(source)
       : this.device?.ipAdress ? "http://" + this.device.ipAdress + "/"
@@ -231,7 +251,7 @@ export class DeviceComponent implements OnInit {
   }
 
   get sourceTypeExists(): boolean {
-    return this.availableMetadata.some(m => m.name?.toLowerCase() === SOURCE_METADATA.toLowerCase());
+    return this.availableMetadata.some(m => DeviceComponent.isSourceName(m.name));
   }
 
   // ---- selection ----
@@ -267,7 +287,7 @@ export class DeviceComponent implements OnInit {
   }
 
   get isSourceSelected(): boolean {
-    return this.selectedType?.name?.toLowerCase() === SOURCE_METADATA.toLowerCase();
+    return DeviceComponent.isSourceName(this.selectedType?.name);
   }
 
   get sourcePreview(): string {

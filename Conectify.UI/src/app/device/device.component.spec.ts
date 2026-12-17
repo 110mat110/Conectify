@@ -159,4 +159,50 @@ describe('DeviceComponent metadata', () => {
     expect(component.panelFromSource).toBeTrue();
     expect(component.panelLink).toBe('http://' + new URL(environment.serverUrl).hostname + ':5010/api');
   });
+
+  it('finds Source whose type name has other case or surrounding spaces', () => {
+    openThing([metadata('m-src', ' source ', { stringValue: 'http://shelly.home:5015/' })]);
+
+    expect(component.panelFromSource).toBeTrue();
+    expect(component.panelLink).toBe('http://shelly.home:5015/');
+  });
+
+  it('skips an empty Source and uses the one with a link', () => {
+    openThing([
+      metadata('m-empty', 'Source', { stringValue: '  ' }),
+      metadata('m-src', 'Source', { stringValue: 'http://shelly.home:5015/' }),
+    ]);
+
+    expect(component.panelFromSource).toBeTrue();
+    expect(component.panelLink).toBe('http://shelly.home:5015/');
+  });
+
+  it('tells a failed device metadata load from no Source', () => {
+    component.ngOnInit();
+    http.expectOne(api + 'device/all').flush([]);
+    http.expectOne(api + 'metadata/all').flush([]);
+    http.expectOne(api + 'device/d1').flush({ id: 'd1', name: 'Thing', ipAdress: '10.0.0.5', macAdress: '', state: 2, metadata: [] });
+    http.expectOne(api + 'sensors/by-device/d1').flush([]);
+    http.expectOne(api + 'actuators/by-device/d1').flush([]);
+    http.expectOne(api + 'device/d1/metadata').flush('boom', { status: 500, statusText: 'Server Error' });
+
+    expect(component.deviceTarget?.loadFailed).toBeTrue();
+    expect(component.sourceUnknown).toBeTrue();
+    expect(component.panelFromSource).toBeFalse();
+    expect(component.panelLink).toBe('http://10.0.0.5/');
+  });
+
+  it('ignores Source on a sensor or actuator - the panel belongs to the device', () => {
+    component.ngOnInit();
+    http.expectOne(api + 'device/all').flush([]);
+    http.expectOne(api + 'metadata/all').flush([]);
+    http.expectOne(api + 'device/d1').flush({ id: 'd1', name: 'Thing', ipAdress: '10.0.0.5', macAdress: '', state: 2, metadata: [] });
+    http.expectOne(api + 'sensors/by-device/d1').flush([]);
+    http.expectOne(api + 'actuators/by-device/d1').flush([{ id: 'a1', name: 'Relay', sourceDeviceId: 'd1', metadata: [], sensorId: 's1' }]);
+    http.expectOne(api + 'device/d1/metadata').flush([]);
+    http.expectOne(api + 'actuators/a1/metadata').flush([metadata('m-src', 'Source', { stringValue: 'http://shelly.home:5015/' })]);
+
+    expect(component.panelFromSource).toBeFalse();
+    expect(component.panelLink).toBe('http://10.0.0.5/');
+  });
 });

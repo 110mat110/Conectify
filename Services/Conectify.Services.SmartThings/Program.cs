@@ -11,6 +11,12 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 
 builder.Services.AddControllers();
+// Blazor UI: the air conditioners are added and removed here, not in config.
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
+// The dashboard is shown in the Things page's Panel (Source metadata), which runs on another port -
+// another origin. Antiforgery would send X-Frame-Options: SAMEORIGIN and the browser would refuse the frame.
+builder.Services.AddAntiforgery(options => options.SuppressXFrameOptionsHeader = true);
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddDbContext<ConectifyDb>(options =>
     options.UseNpgsql(
