@@ -46,6 +46,7 @@ The rest of this document is for people who want to run, change or extend Conect
 ```
   ESP32 / ESP8266 boards --------------------------------------+
   Shelly devices ---- websocket ---> Shelly service -----------+
+  Shelly Gen1 <------ HTTP poll ---> (same service)            |
   Zigbee -> zigbee2mqtt --- MQTT --> MQTTTasker ---------------+
   SmartThings cloud <--- REST ---> SmartThings service --------+   websocket: events
   Weather, AQIScraper, OccupancyCheck -------------------------+   REST: registration
@@ -180,7 +181,7 @@ A service uses the websocket only when it needs live events. Services.UI and Ser
 | UI | `Services/Conectify.Services.UI` | no | Backend of the web app. Builds what a page shows when it opens: latest values from History, names and metadata from the database (cached, reloaded every 10 minutes and on request from the server). |
 | Dashboard | `Services/Conectify.Services.Dashboard` | no | Stores dashboard layouts and floor plan images. |
 | Automatization | `Services/Conectify.Services.Automatization` | yes | The rule engine, see below. Has its own database context and migrations. |
-| Shelly | `Services/Conectify.Services.Shelly` | yes | Shelly devices (Gen2 and newer) connect to its `/ws` endpoint through their outbound websocket setting. Maps switches, covers including tilt, power metering and detached inputs to sensors and actuators. Models with a mapping: 1 Gen3, 1PM Pro, 2PM Gen3, PM Gen3, Pro 3, 3EM, i4. |
+| Shelly | `Services/Conectify.Services.Shelly` | yes | Shelly devices (Gen2 and newer) connect to its `/ws` endpoint through their outbound websocket setting. Maps switches, covers including tilt, power metering and detached inputs to sensors and actuators. Models with a mapping: 1 Gen3, 1PM Pro, 2PM Gen3, PM Gen3, Pro 3, 3EM, i4. Gen1 devices have no outbound websocket: they are added by address on the service's page and polled over HTTP every 5 s. Their action URLs (Output switched ON / OFF) can point at `/api/gen1/changed`, so that a change made on the device shows up at once. Gen1 models with a mapping: Plug, Plug S, Plug US, Plug E. Restricted login on the device has to be off. |
 | MQTTTasker | `Services/Conectify.Services.MQTTTasker` | yes | Subscribes to `zigbee2mqtt/#`, registers the Zigbee devices the bridge reports and sends their readings as sensor values. So far it decodes contact (door and window) sensors. |
 | SmartThings | `Services/Conectify.Services.SmartThings` | yes | Pulls temperature, humidity and switch state from the SmartThings API and switches SmartThings switches. Needs an OAuth token with the `x:devices:*` scope. |
 | Weather | `Services/Conectify.Services.Weather` | yes | Forecast from Open-Meteo, weather warnings from MeteoAlarm (Czech feed, region configurable), day and night from a local sunrise/sunset calculation. |

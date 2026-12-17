@@ -1,0 +1,265 @@
+@page "/"
+@rendermode InteractiveServer
+@using Conectify.Services.SmartThings.Models
+@using Conectify.Services.SmartThings.Services
+@implements IAsyncDisposable
+@inject SmartThingsService service
+
+<PageTitle>SmartThings air conditioners</PageTitle>
+
+<div class="dash-head">
+    <h1>Samsung air conditioners</h1>
+    <p class="dash-sub">
+        <span class="count">@cards.Count(x => x.Appliance.Online)</span> of
+        <span class="count">@cards.Count</span> connected
+        <span class="dot">&middot;</span>
+        refreshed @lastRefresh.ToString("HH:mm:ss")
+    </p>
+</div>
+
+<section class="ac-add">
+    <form @onsubmit="Add" @onsubmit:preventDefault>
+        <label for="ac-address">Add a Samsung air conditioner by its address on the home network</label>
+        <div class="ac-row">
+            <input id="ac-address" @bind="newIp" placeholder="192.168.0.142" disabled="@adding" autocomplete="off" />
+            <input id="ac-name" @bind="newName" placeholder="Name (optional)" disabled="@adding" autocomplete="off" />
+            <button type="submit" disabled="@(adding || string.IsNullOrWhiteSpace(newIp))">
+                @(adding ? "Adding…" : "Add")
+            </button>
+        </div>
+    </form>
+    @if (addResult is not null)
+    {
+        <p class="ac-result @(addError ? "ac-err" : "ac-ok")">@addResult</p>
+    }
+    <p class="ac-hint">
+        Give the unit a fixed address in the router. The bridge finds its secure port on its own,
+        then keeps a local connection to it - no Samsung cloud and no paid API. A new unit shows its
+        sensors in Conectify within a minute, once it has reported its device id.
+    </p>
+</section>
+
+@if (loadError is not null)
+{
+    <div class="empty ac-err">@loadError</div>
+}
+else if (cards.Count == 0)
+{
+    <div class="empty">
+        No air conditioner configured yet. Add one above by its LAN address.
+    </div>
+}
+else
+{
+    <div class="cards">
+        @foreach (var card in cards)
+        {
+            var a = card.Appliance;
+            var s = card.State;
+            <article class="ac @(a.Online ? "is-online" : "is-offline")">
+                <header>
+                    <h2 title="@(a.Di ?? a.Ip)">@a.Name</h2>
+                    <span class="badge @StatusClass(a.Status)">@a.Status</span>
+                </header>
+
+                <dl class="meta">
+                    <dt>Address</dt>
+                    <dd class="mono">@a.Ip</dd>
+
+                    <dt>Device id</dt>
+                    <dd class="mono">@(a.Di ?? "discovering…")</dd>
+
+                    <dt>Secure port</dt>
+                    <dd class="mono">@(a.Port?.ToString() ?? "—")</dd>
+                </dl>
+
+                @if (s is not null)
+                {
+                    <div class="chips">
+                        @if (s.Power is { Length: > 0 } power)
+                        {
+                            <span class="chip @(power == "on" ? "chip-on" : "chip-off")">
+                                POWER @power.ToUpperInvariant()
+                            </span>
+                        }
+                        @if (s.HvacMode is { Length: > 0 } mode)
+                        {
+                            <span class="chip chip-mode">MODE @mode</span>
+                        }
+                        @if (s.CurrentTemperature is float cur)
+                        {
+                            <span class="chip chip-val">@cur.ToString("0.#")@Unit(s)</span>
+                        }
+                        @if (s.TargetTemperature is float target)
+                        {
+                            <span class="chip chip-target">SET @target.ToString("0.#")@Unit(s)</span>
+                        }
+                        @if (s.Humidity is float hum)
+                        {
+                            <span class="chip chip-hum">@hum.ToString("0")%</span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="muted ac-waiting">No readings yet - waiting for the first poll.</p>
+                }
+
+                <footer>
+                    <button class="remove" disabled="@(removingId == a.Id)" @onclick="() => Remove(a)">
+                        @(removingId == a.Id ? "Removing…" : "Remove")
+                    </button>
+                </footer>
+            </article>
+        }
+    </div>
+}
+
+@code {
+    private sealed record Card(BridgeAppliance Appliance, BridgeDeviceState? State);
+
+    private List<Card> cards = [];
+    private DateTime lastRefresh = DateTime.Now;
+    private string? loadError;
+    private PeriodicTimer? timer;
+    private Task? refreshLoop;
+
+    private string? newIp;
+    private string? newName;
+    private bool adding;
+    private string? addResult;
+    private bool addError;
+    private string? removingId;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task Add()
+    {
+        if (adding || string.IsNullOrWhiteSpace(newIp))
+        {
+            return;
+        }
+
+        adding = true;
+        addResult = null;
+        try
+        {
+            var appliance = await service.AddApplianceAsync(newIp.Trim(), newName?.Trim(), default);
+            addError = false;
+            addResult = $"Added {appliance.Name}. Connecting…";
+            newIp = null;
+            newName = null;
+        }
+        catch (Exception ex)
+        {
+            addError = true;
+            addResult = $"Could not add it: {ex.Message}";
+        }
+        finally
+        {
+            adding = false;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task Remove(BridgeAppliance appliance)
+    {
+        if (removingId is not null)
+        {
+            return;
+        }
+
+        removingId = appliance.Id;
+        try
+        {
+            await service.RemoveApplianceAsync(appliance.Id, default);
+        }
+        catch (Exception ex)
+        {
+            addError = true;
+            addResult = $"Could not remove {appliance.Name}: {ex.Message}";
+        }
+        finally
+        {
+            removingId = null;
+        }
+
+        await LoadAsync();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Only the interactive render has a live circuit worth pushing updates over.
+        if (!firstRender)
+        {
+            return;
+        }
+
+        timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        refreshLoop = RefreshLoop();
+    }
+
+    private async Task RefreshLoop()
+    {
+        try
+        {
+            while (await timer!.WaitForNextTickAsync())
+            {
+                await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Circuit went away - nothing left to refresh.
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var appliances = await service.ListAppliancesAsync(default);
+            var states = await service.GetDeviceStatesAsync(default);
+            var byDi = states.Where(x => !string.IsNullOrEmpty(x.Di)).ToDictionary(x => x.Di);
+
+            cards = appliances
+                .OrderByDescending(x => x.Online)
+                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(a => new Card(a, a.Di is not null && byDi.TryGetValue(a.Di, out var s) ? s : null))
+                .ToList();
+            loadError = null;
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Cannot reach the bridge: {ex.Message}";
+        }
+        lastRefresh = DateTime.Now;
+    }
+
+    private static string Unit(BridgeDeviceState s) => s.TemperatureUnit is { Length: > 0 } u ? $" °{u}" : " °";
+
+    private static string StatusClass(string status) => status switch
+    {
+        "online" => "badge-online",
+        "starting" or "discovering" or "connecting" => "badge-pending",
+        _ => "badge-offline",
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        timer?.Dispose();
+
+        if (refreshLoop is not null)
+        {
+            try
+            {
+                await refreshLoop;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+    }
+}

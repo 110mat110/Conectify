@@ -8,6 +8,7 @@ using Conectify.Services.Library;
 using Conectify.Services.SmartThings.Services;
 using Conectify.Shared.Library;
 using Conectify.Shared.Library.Models;
+using Conectify.Shared.Library.Models.Services;
 using Conectify.Shared.Library.Models.Websocket;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -18,9 +19,12 @@ namespace Conectify.Services.SmartThings.Test;
 public class SmartThingsServiceTests
 {
     private readonly Guid serviceDeviceId = Guid.NewGuid();
-    private readonly Guid smartThingsDeviceId = Guid.NewGuid();
-    private readonly Guid switchId = Guid.NewGuid();
+    private readonly Guid acDeviceId = Guid.NewGuid();   // the air conditioner, as an OCF device id (uuid)
+    private readonly Guid powerId = Guid.NewGuid();
+    private readonly Guid targetId = Guid.NewGuid();
     private readonly Guid temperatureId = Guid.NewGuid();
+    private readonly Guid humidityId = Guid.NewGuid();
+    private readonly Guid modeId = Guid.NewGuid();
     private readonly IServicesWebsocketClient websocket = A.Fake<IServicesWebsocketClient>();
     private readonly IConnectorService connector = A.Fake<IConnectorService>();
     private readonly RecordingHandler handler = new();
@@ -30,10 +34,11 @@ public class SmartThingsServiceTests
     public SmartThingsServiceTests()
     {
         db = new ConectifyDb(new DbContextOptionsBuilder<ConectifyDb>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-        // Valid for a day - no refresh, so no call to SmartThings for a token.
-        db.SmartThingsTokens.Add(new SmartThingsToken { AccessToken = "token", RefreshToken = "refresh", ExpiresAt = DateTime.UtcNow.AddDays(1) });
-        db.SmartThings.Add(new SmartThing { Id = switchId, DeviceId = smartThingsDeviceId, Capability = "switch" });
-        db.SmartThings.Add(new SmartThing { Id = temperatureId, DeviceId = smartThingsDeviceId, Capability = "temperatureMeasurement" });
+        db.SmartThings.Add(new SmartThing { Id = powerId, DeviceId = acDeviceId, Capability = "power" });
+        db.SmartThings.Add(new SmartThing { Id = targetId, DeviceId = acDeviceId, Capability = "target_temperature" });
+        db.SmartThings.Add(new SmartThing { Id = temperatureId, DeviceId = acDeviceId, Capability = "current_temperature" });
+        db.SmartThings.Add(new SmartThing { Id = humidityId, DeviceId = acDeviceId, Capability = "humidity" });
+        db.SmartThings.Add(new SmartThing { Id = modeId, DeviceId = acDeviceId, Capability = "hvac_mode" });
         db.SaveChanges();
 
         var settings = new Dictionary<string, string?>
@@ -41,19 +46,14 @@ public class SmartThingsServiceTests
             ["DeviceId"] = serviceDeviceId.ToString(),
             ["ExternalAddress"] = "server.home:5019",
         };
-        configuration = new SmartThingsConfiguration(new ConfigurationBuilder().AddInMemoryCollection(settings).Build())
-        {
-            ClientId = "client",
-            ClientSecret = "secret",
-        };
+        configuration = new SmartThingsConfiguration(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
     }
 
     private SmartThingsService CreateService() => new(
-        new HttpClient(handler) { BaseAddress = SmartThingsService.ApiAddress },
+        new HttpClient(handler) { BaseAddress = new Uri("http://bridge/") },
         configuration,
         websocket,
         connector,
-        new SmartThingsAuthService(db),
         db,
         NullLogger<SmartThingsService>.Instance);
 
@@ -70,40 +70,47 @@ public class SmartThingsServiceTests
     [InlineData(1f, "on")]
     [InlineData(100f, "on")]
     [InlineData(0f, "off")]
-    public async Task ItShallSwitchTheDeviceAndReportTheNewState(float value, string expected)
+    public async Task ItShallSwitchThePowerAndReportTheNewState(float value, string expected)
     {
-        var handled = await CreateService().HandleActionAsync(Action(switchId, value), default);
+        var handled = await CreateService().HandleActionAsync(Action(powerId, value), default);
 
         Assert.True(handled);
         var request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Post, request.Method);
-        Assert.Equal(new Uri(SmartThingsService.ApiAddress, $"devices/{smartThingsDeviceId}/commands"), request.Uri);
-        Assert.Equal("Bearer token", request.Authorization);
-
-        using var body = JsonDocument.Parse(request.Body!);
-        var command = Assert.Single(body.RootElement.GetProperty("commands").EnumerateArray());
-        Assert.Equal("main", command.GetProperty("component").GetString());
-        Assert.Equal("switch", command.GetProperty("capability").GetString());
-        Assert.Equal(expected, command.GetProperty("command").GetString());
+        Assert.Equal(new Uri($"http://bridge/devices/{acDeviceId}/cmd/power"), request.Uri);
+        Assert.Equal(expected, request.Body);
 
         A.CallTo(() => websocket.SendMessageAsync(
-            A<WebsocketEvent>.That.Matches(e => e.SourceId == switchId && e.Type == Constants.Events.Value && e.StringValue == expected && e.NumericValue == (expected == "on" ? 1 : 0)),
+            A<WebsocketEvent>.That.Matches(e => e.SourceId == powerId && e.Type == Constants.Events.Value && e.StringValue == expected && e.NumericValue == (expected == "on" ? 1 : 0)),
             A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
-    public async Task ItShallTurnTheSwitchOffWhenTheActionHasNoValue()
+    public async Task ItShallTurnThePowerOffWhenTheActionHasNoValue()
     {
-        await CreateService().HandleActionAsync(Action(switchId, null), default);
+        await CreateService().HandleActionAsync(Action(powerId, null), default);
 
-        using var body = JsonDocument.Parse(Assert.Single(handler.Requests).Body!);
-        Assert.Equal("off", body.RootElement.GetProperty("commands")[0].GetProperty("command").GetString());
+        Assert.Equal("off", Assert.Single(handler.Requests).Body);
+    }
+
+    [Fact]
+    public async Task ItShallSetTheTargetTemperature()
+    {
+        var handled = await CreateService().HandleActionAsync(Action(targetId, 24f), default);
+
+        Assert.True(handled);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(new Uri($"http://bridge/devices/{acDeviceId}/cmd/target_temperature"), request.Uri);
+        Assert.Equal("24", request.Body);
+        A.CallTo(() => websocket.SendMessageAsync(
+            A<WebsocketEvent>.That.Matches(e => e.SourceId == targetId && e.NumericValue == 24f),
+            A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
     public async Task ItShallIgnoreEventsThatAreNotActions()
     {
-        var value = Action(switchId, 1);
+        var value = Action(powerId, 1);
         value.Type = Constants.Events.Value;
 
         Assert.False(await CreateService().HandleActionAsync(value, default));
@@ -118,57 +125,103 @@ public class SmartThingsServiceTests
     }
 
     [Fact]
-    public async Task ItShallIgnoreActionsForCapabilitiesThatCannotBeSwitched()
+    public async Task ItShallIgnoreActionsForReadOnlyCapabilities()
     {
         Assert.False(await CreateService().HandleActionAsync(Action(temperatureId, 1), default));
+        Assert.False(await CreateService().HandleActionAsync(Action(humidityId, 1), default));
         Assert.Empty(handler.Requests);
     }
 
     [Fact]
-    public async Task ItShallNotReportAStateSmartThingsRefused()
+    public async Task ItShallNotReportAStateTheBridgeRefused()
     {
-        handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("not allowed") };
+        handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("remote control off") };
 
-        Assert.False(await CreateService().HandleActionAsync(Action(switchId, 1), default));
+        Assert.False(await CreateService().HandleActionAsync(Action(powerId, 1), default));
         A.CallTo(() => websocket.SendMessageAsync(A<WebsocketEvent>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
-    public async Task ItShallRegisterTheSwitchUnderTheServiceSoTheServerSendsItsCommandsHere()
+    public async Task ItShallRegisterTheAcWithItsSensorsAndControllableActuators()
     {
-        var tvId = Guid.NewGuid();
-        handler.Respond = _ => Json(new
+        var newAc = Guid.NewGuid();
+        handler.Respond = _ => Json(new[]
         {
-            items = new[]
+            new
             {
-                new
-                {
-                    deviceId = tvId,
-                    label = "TV",
-                    name = "samsung-tv",
-                    components = new[]
-                    {
-                        new { id = "main", capabilities = new[] { new { id = "switch", version = 1 }, new { id = "temperatureMeasurement", version = 1 } } },
-                    },
-                },
+                di = newAc.ToString(),
+                name = "Living room AC",
+                online = true,
+                power = "on",
+                hvac_mode = "cool",
+                current_temperature = 27.5,
+                target_temperature = 24.0,
+                min_temperature = 18.0,
+                max_temperature = 30.0,
+                temperature_unit = "C",
+                humidity = 50.0,
             },
         });
 
         await CreateService().RegisterAllDevices(default);
 
         A.CallTo(() => connector.RegisterDevice(
-            A<ApiDevice>.That.Matches(d => d.Id == tvId && d.Name == "TV" && d.IPAdress == "server.home:5019"),
-            A<IEnumerable<ApiSensor>>.That.Matches(s => s.Count() == 2 && s.All(x => x.SourceDeviceId == tvId)),
-            A<IEnumerable<ApiActuator>>.That.Matches(a => a.Count() == 1
-                && a.Single().SourceDeviceId == serviceDeviceId
-                && a.Single().Name == "TV switch"
-                && a.Single().SensorId == a.Single().Id),
+            A<ApiDevice>.That.Matches(d => d.Id == newAc && d.Name == "Living room AC" && d.IPAdress == "server.home:5019"),
+            A<IEnumerable<ApiSensor>>.That.Matches(s =>
+                s.All(x => x.SourceDeviceId == newAc)
+                && s.Count() == 5),  // current_temperature, hvac_mode, humidity, power, target_temperature
+            A<IEnumerable<ApiActuator>>.That.Matches(a =>
+                a.Count() == 2
+                && a.All(x => x.SourceDeviceId == serviceDeviceId && x.SensorId == x.Id)),
             A<CancellationToken>._)).MustHaveHappenedOnceExactly();
 
-        // The registered switch is one the service then accepts commands for.
-        var switchCapability = await db.SmartThings.AsNoTracking().SingleAsync(x => x.DeviceId == tvId && x.Capability == "switch");
-        handler.Respond = _ => Json(new { results = Array.Empty<object>() });
-        Assert.True(await CreateService().HandleActionAsync(Action(switchCapability.Id, 1), default));
+        // The controllable capabilities are persisted so the service then accepts Actions for them.
+        var power = await db.SmartThings.AsNoTracking().SingleAsync(x => x.DeviceId == newAc && x.Capability == "power");
+        var target = await db.SmartThings.AsNoTracking().SingleAsync(x => x.DeviceId == newAc && x.Capability == "target_temperature");
+        Assert.True(await CreateService().HandleActionAsync(Action(power.Id, 1), default));
+        Assert.True(await CreateService().HandleActionAsync(Action(target.Id, 22), default));
+    }
+
+    [Fact]
+    public async Task ItShallSkipTheHumiditySensorWhenTheUnitHasNone()
+    {
+        var newAc = Guid.NewGuid();
+        handler.Respond = _ => Json(new[]
+        {
+            new { di = newAc.ToString(), name = "AC", online = true, power = "off", hvac_mode = "cool", current_temperature = 25.0, target_temperature = 24.0 },
+        });
+
+        await CreateService().RegisterAllDevices(default);
+
+        Assert.False(await db.SmartThings.AsNoTracking().AnyAsync(x => x.DeviceId == newAc && x.Capability == "humidity"));
+    }
+
+    [Fact]
+    public async Task ItShallReportEveryKnownCapabilityOnRefresh()
+    {
+        handler.Respond = _ => Json(new[]
+        {
+            new
+            {
+                di = acDeviceId.ToString(),
+                name = "AC",
+                online = true,
+                power = "on",
+                hvac_mode = "cool",
+                current_temperature = 27.5,
+                target_temperature = 24.0,
+                temperature_unit = "C",
+                humidity = 50.0,
+            },
+        });
+
+        await CreateService().RefreshAllCapabilities(default);
+
+        A.CallTo(() => websocket.SendMessageAsync(A<WebsocketEvent>.That.Matches(e => e.SourceId == temperatureId && e.NumericValue == 27.5f && e.Unit == "°C"), A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => websocket.SendMessageAsync(A<WebsocketEvent>.That.Matches(e => e.SourceId == targetId && e.NumericValue == 24f), A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => websocket.SendMessageAsync(A<WebsocketEvent>.That.Matches(e => e.SourceId == humidityId && e.NumericValue == 50f && e.Unit == "%"), A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => websocket.SendMessageAsync(A<WebsocketEvent>.That.Matches(e => e.SourceId == powerId && e.NumericValue == 1 && e.StringValue == "on"), A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => websocket.SendMessageAsync(A<WebsocketEvent>.That.Matches(e => e.SourceId == modeId && e.StringValue == "cool"), A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     private static HttpResponseMessage Json(object content) => new(HttpStatusCode.OK)
@@ -180,7 +233,7 @@ public class SmartThingsServiceTests
     {
         public List<(HttpMethod Method, Uri? Uri, string? Authorization, string? Body)> Requests { get; } = [];
 
-        public Func<HttpRequestMessage, HttpResponseMessage> Respond { get; set; } = _ => Json(new { results = Array.Empty<object>() });
+        public Func<HttpRequestMessage, HttpResponseMessage> Respond { get; set; } = _ => Json(Array.Empty<object>());
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

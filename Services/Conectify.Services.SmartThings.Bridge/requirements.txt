@@ -1,0 +1,8 @@
+# Local SmartThings bridge sidecar.
+#
+# The hard part - DTLS 1.2 with the max_fragment_length extension, CoAP,
+# OCF/CBOR, discovery - comes from smartthings-local (MIT). We only add the
+# air-conditioner resource mapping and an HTTP contract on top.
+smartthings-local==0.1.27
+cbor2>=5.6
+# HTTP server is Python stdlib (http.server); no web framework needed.

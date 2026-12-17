@@ -3,6 +3,8 @@
 @using Conectify.Services.Shelly.Services
 @implements IAsyncDisposable
 @inject WebsocketCache websocketCache
+@inject ShellyGen1Service gen1Service
+@inject Configuration configuration
 
 <PageTitle>Shelly</PageTitle>
 
@@ -16,11 +18,33 @@
     </p>
 </div>
 
+<section class="gen1-add">
+    <form @onsubmit="AddGen1" @onsubmit:preventDefault>
+        <label for="gen1-address">Add a Gen1 Shelly (Plug, Plug S, Plug US, Plug E) by its address</label>
+        <div class="gen1-row">
+            <input id="gen1-address" @bind="gen1Address" placeholder="192.168.1.50" disabled="@adding" autocomplete="off" />
+            <button type="submit" disabled="@(adding || string.IsNullOrWhiteSpace(gen1Address))">
+                @(adding ? "Adding…" : "Add")
+            </button>
+        </div>
+    </form>
+    @if (addResult is not null)
+    {
+        <p class="gen1-result @(addResult.Success ? "gen1-ok" : "gen1-err")">@addResult.Message</p>
+    }
+    <p class="gen1-hint">
+        Gen1 devices are polled every @ShellyGen1Service.PollInterval.TotalSeconds.ToString("0") s - give them a fixed
+        address in the router. For changes made on the device to show up at once, set its actions
+        <em>Output switched ON</em> and <em>Output switched OFF</em> to
+        <code>@gen1ActionUrl</code>.
+    </p>
+</section>
+
 @if (shellys.Length == 0)
 {
     <div class="empty">
-        No Shelly has connected to this service yet. Devices show up here once they open their
-        outbound websocket to <code>/ws</code>.
+        No Shelly has connected to this service yet. Gen2 and newer devices show up here once they
+        open their outbound websocket to <code>/ws</code>, Gen1 devices once they are added above.
     </div>
 }
 else
@@ -45,6 +69,18 @@ else
 
                     <dt>Address</dt>
                     <dd class="mono">@(shelly.IpAddress ?? "unknown")</dd>
+
+                    @if (shelly.IsGen1)
+                    {
+                        <dt>Connection</dt>
+                        <dd>Gen1, polled over HTTP</dd>
+
+                        @if (shelly.PollError is not null)
+                        {
+                            <dt>Problem</dt>
+                            <dd class="gen1-err" title="@shelly.PollError">@shelly.PollError</dd>
+                        }
+                    }
 
                     @if (shelly.Firmware is not null)
                     {
@@ -133,7 +169,46 @@ else
     private PeriodicTimer? timer;
     private Task? refreshLoop;
 
-    protected override void OnInitialized() => Load();
+    private string? gen1Address;
+    private bool adding;
+    private Gen1AddResult? addResult;
+    private string gen1ActionUrl = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        gen1ActionUrl = $"http://{configuration.ExternalAddress}/api/gen1/changed";
+        Load();
+    }
+
+    private async Task AddGen1()
+    {
+        if (adding || string.IsNullOrWhiteSpace(gen1Address))
+        {
+            return;
+        }
+
+        adding = true;
+        addResult = null;
+        try
+        {
+            addResult = await gen1Service.Add(gen1Address);
+        }
+        catch (Exception ex)
+        {
+            addResult = new Gen1AddResult(false, $"Adding failed: {ex.Message}");
+        }
+        finally
+        {
+            adding = false;
+        }
+
+        if (addResult.Success)
+        {
+            gen1Address = null;
+        }
+
+        Load();
+    }
 
     protected override void OnAfterRender(bool firstRender)
     {

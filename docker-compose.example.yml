@@ -97,8 +97,45 @@ services:
       ActuatorId: 44444444-0000-0000-0000-000000000003
       ExternalAddress: 192.168.1.10:5040
     ports: ["5040:8080"]          # Shelly outbound websocket: ws://192.168.1.10:5040/ws
+                                  # Gen1 action URL: http://192.168.1.10:5040/api/gen1/changed
     depends_on: { server: { condition: service_healthy } }
     restart: unless-stopped
 
+  # Samsung air conditioners, controlled locally (no SmartThings cloud, no paid API). The C# service
+  # speaks the Conectify server; the bridge sidecar below does the CoAP-DTLS on the LAN and exposes a
+  # small local HTTP API the service polls. See Services/Conectify.Services.SmartThings.Bridge/README.md.
+  smartthings:
+    build: { context: ., dockerfile: Services/Conectify.Services.SmartThings/Dockerfile }
+    environment:
+      <<: *conectify
+      DeviceId: 55555555-0000-0000-0000-000000000001
+      ExternalAddress: 192.168.1.10:5050
+      BridgeAddress: http://smartthings-bridge:8080
+    ports: ["5050:8080"]
+    depends_on:
+      server: { condition: service_healthy }
+      smartthings-bridge: { condition: service_started }
+    restart: unless-stopped
+
+  smartthings-bridge:
+    build: { context: ., dockerfile: Services/Conectify.Services.SmartThings.Bridge/Dockerfile }
+    # Mint the client cert once (see the bridge README) into ./smartthings-certs. The air
+    # conditioners are NOT configured here: add them by IP in the SmartThings service UI
+    # (http://ExternalAddress). The bridge finds each unit's secure port itself and remembers
+    # the list in the named volume below, so it survives restarts. .env only holds cert paths
+    # and poll/discovery tuning - copy .env.example to .env (most of it can stay default).
+    env_file: Services/Conectify.Services.SmartThings.Bridge/.env
+    volumes:
+      - ./smartthings-certs:/config:ro          # client_fullchain.pem + client.key (read-only)
+      - smartthings-bridge-data:/data           # appliances.json - the list added from the UI
+    restart: unless-stopped
+    # If units never get past "connecting" in Docker's default bridge network, the host's NAT is
+    # dropping the DTLS replies (an OCF stack answers from a shifted source port). Then run the
+    # bridge on the host network instead and point the service at it with host.docker.internal:
+    #   network_mode: host
+    #   (and on the `smartthings` service: BridgeAddress: http://host.docker.internal:8080
+    #    plus `extra_hosts: ["host.docker.internal:host-gateway"]` on Linux)
+
 volumes:
   db-data:
+  smartthings-bridge-data:

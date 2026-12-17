@@ -4,12 +4,13 @@ using Conectify.Services.Shelly.Models.Shelly;
 using Conectify.Shared.Library.Models;
 using Conectify.Shared.Library.Models.Services;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Conectify.Services.Shelly.Services;
 
 public class ShellyFactory(IConnectorService connectorService, Configuration configuration, ConectifyDb conectifyDb)
 {
-    private readonly Dictionary<string, Type> shellyTypes = new()
+    private static readonly Dictionary<string, Type> shellyTypes = new()
     {
         { "S3SW-001X8EU", typeof(Shelly1G3)},
         { "SNSN-0024X", typeof(ShellyI4)},
@@ -17,9 +18,44 @@ public class ShellyFactory(IConnectorService connectorService, Configuration con
         { "SPSW-003XE16EU", typeof(Shelly3Pro) },
         { "SNPM-001PCEU16", typeof(ShellyPmG3) },
         { "S3EM-003CXCEU63", typeof(Shelly3EM) },
-        {"SPSW-201PE15UL", typeof(Shelly1PMPro) }
+        {"SPSW-201PE15UL", typeof(Shelly1PMPro) },
+
+        // Gen1 - polled over HTTP, they have no outbound websocket. Plug, Plug S, Plug US, Plug E.
+        { "SHPLG-1", typeof(ShellyPlugGen1) },
+        { "SHPLG-S", typeof(ShellyPlugGen1) },
+        { "SHPLG-U1", typeof(ShellyPlugGen1) },
+        { "SHPLG2-1", typeof(ShellyPlugGen1) },
     };
-    public async Task<IShelly?> GetShelly(string model, string id, string name)
+
+    /// <summary>A Gen1 model (type from GET /shelly) this service can poll.</summary>
+    public static bool IsGen1Model(string model) =>
+        shellyTypes.TryGetValue(model, out var type) && type.IsAssignableTo(typeof(ShellyGen1));
+
+    /// <summary>
+    /// The Gen1 device a stored row holds, null for a Gen2+ device - those carry no Gen1 model code - and for a row
+    /// that cannot be read.
+    /// </summary>
+    public static ShellyGen1? ReadGen1(Database.Models.Shelly.Shelly row)
+    {
+        try
+        {
+            var json = JObject.Parse(row.Json);
+            var model = json.Value<string>(nameof(ShellyGen1.Model));
+            if (model is null || !IsGen1Model(model))
+            {
+                return null;
+            }
+
+            return json.ToObject(shellyTypes[model]) as ShellyGen1;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <param name="address">Gen1 only: where the device is polled - it is stored with the device.</param>
+    public async Task<IShelly?> GetShelly(string model, string id, string name, string? address = null)
     {
         IShelly? shelly = null;
 
@@ -47,6 +83,15 @@ public class ShellyFactory(IConnectorService connectorService, Configuration con
         {
             object[] parameters = [name, id];
             shelly = Activator.CreateInstance(shellyType, parameters) as IShelly;
+        }
+
+        if (shelly is ShellyGen1 gen1)
+        {
+            gen1.Model = model;
+            if (!string.IsNullOrWhiteSpace(address))
+            {
+                gen1.Address = address;
+            }
         }
 
         if (shelly is not null)

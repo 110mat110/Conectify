@@ -124,7 +124,16 @@ public class ShellyDeviceCacheItem
     /// <summary>Keeps a failing metadata sync (server down, CoverDown type missing) from running on every message.</summary>
     public DateTimeOffset LastMetadataSyncFailure { get; set; } = DateTimeOffset.MinValue;
 
-    public bool IsOnline => WebSocket?.State == WebSocketState.Open;
+    /// <summary>A Gen1 device - polled over HTTP, it has no socket.</summary>
+    public bool IsGen1 => Shelly is ShellyGen1;
+
+    /// <summary>Gen1 only: the last poll got an answer. Without a socket nothing else tells whether the device is there.</summary>
+    public bool Reachable { get; set; }
+
+    /// <summary>Gen1 only: why the last poll failed, null while the device answers.</summary>
+    public string? PollError { get; set; }
+
+    public bool IsOnline => IsGen1 ? Reachable : WebSocket?.State == WebSocketState.Open;
 
     public string DisplayName => string.IsNullOrWhiteSpace(Shelly?.Name) ? ShellyId : Shelly.Name;
 
@@ -135,10 +144,14 @@ public class ShellyDeviceCacheItem
     /// optional - Shelly sends full status on connect and sparse deltas afterwards, so a field is
     /// only overwritten when the message actually carries it.
     /// </summary>
-    public void Record(Models.ShellyWS message, WebSocket source, string? remoteIp)
+    /// <param name="source">The socket the message came on - null for the polled status of a Gen1 device.</param>
+    public void Record(Models.ShellyWS message, WebSocket? source, string? remoteIp)
     {
         // A reconnecting device keeps its cache entry but arrives on a new socket.
-        WebSocket = source;
+        if (source is not null)
+        {
+            WebSocket = source;
+        }
         LastSeen = DateTimeOffset.Now;
 
         if (string.IsNullOrWhiteSpace(IpAddress) && !string.IsNullOrWhiteSpace(remoteIp))

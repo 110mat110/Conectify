@@ -27,7 +27,7 @@ public class ShellyConnectionTests
         A.CallTo(() => connector.LoadLastValue(A<Guid>._, A<CancellationToken>._)).Returns((ApiEvent?)null);
     }
 
-    private ShellyService Service() => new(null!, cache, client, connector, NullLogger<ShellyService>.Instance);
+    private ShellyService Service() => new(null!, cache, client, connector, NullLogger<ShellyService>.Instance, null!);
 
     private ShellyDeviceCacheItem Connected(IShelly model, WebSocket socket)
     {
