@@ -21,6 +21,10 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddTransient<IShellyService, ShellyService>();
 builder.Services.AddSingleton<WebsocketCache>();
 builder.Services.AddTransient<ShellyFactory>();
+// Gen1 devices have no outbound websocket - they are polled over HTTP.
+builder.Services.AddHttpClient<ShellyGen1Client>(client => client.Timeout = ShellyGen1Client.RequestTimeout);
+builder.Services.AddSingleton<ShellyGen1Service>();
+builder.Services.AddHostedService(services => services.GetRequiredService<ShellyGen1Service>());
 builder.Services.UseConectifyWebsocket<Configuration, DeviceData>();
 builder.Logging.AddRemoteLogging();
 

@@ -178,3 +178,61 @@
 .open:hover {
     text-decoration: underline;
 }
+
+.gen1-add {
+    max-width: 42rem;
+    margin-bottom: 1.25rem;
+    font-size: 0.9rem;
+}
+
+.gen1-add label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-weight: 500;
+}
+
+.gen1-row {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.gen1-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid #ced4da;
+    border-radius: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.85rem;
+}
+
+.gen1-row button {
+    padding: 0.35rem 1rem;
+    border: 1px solid #0d6efd;
+    border-radius: 6px;
+    background: #0d6efd;
+    color: #fff;
+    font-weight: 500;
+}
+
+.gen1-row button:disabled {
+    opacity: 0.55;
+}
+
+.gen1-result {
+    margin: 0.5rem 0 0;
+}
+
+.gen1-ok {
+    color: #0f5132;
+}
+
+.gen1-err {
+    color: #842029;
+}
+
+.gen1-hint {
+    margin: 0.5rem 0 0;
+    color: #6c757d;
+    font-size: 0.8rem;
+}

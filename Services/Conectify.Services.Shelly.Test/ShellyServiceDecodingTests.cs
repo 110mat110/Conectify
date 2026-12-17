@@ -39,7 +39,7 @@ public class ShellyServiceDecodingTests
     {
         var socket = new ScriptedWebSocket(messages);
         device.WebSocket = socket;
-        var service = new ShellyService(null!, cache, client, connector, NullLogger<ShellyService>.Instance);
+        var service = new ShellyService(null!, cache, client, connector, NullLogger<ShellyService>.Instance, null!);
         await service.ReceiveMessages(socket);
     }
 

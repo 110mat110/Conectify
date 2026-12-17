@@ -17,9 +17,16 @@ public interface IShellyService
 {
     public Task ReceiveMessages(WebSocket webSocket, string? remoteIp = null, CancellationToken cancellationToken = default);
     Task SendValueToShelly(Database.Models.Values.Event action);
+
+    /// <summary>
+    /// The status a Gen1 device answered a poll with, in the shape a Gen2 device reports it. A poll is a snapshot, like
+    /// NotifyFullStatus: it may be the state the device has been in for hours, so it reaches the server only when it
+    /// differs from what was reported last.
+    /// </summary>
+    Task ReportPolledStatus(ShellyDeviceCacheItem device, Params status);
 }
 
-public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IServicesWebsocketClient websocketClient, IConnectorService connectorService, ILogger<ShellyService> logger) : IShellyService
+public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IServicesWebsocketClient websocketClient, IConnectorService connectorService, ILogger<ShellyService> logger, ShellyGen1Service gen1) : IShellyService
 {
     private static readonly string[] SupportedEvents = ["double_push", "triple_push", "long_push", "single_push", "btn_down"];
 
@@ -252,6 +259,13 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
     /// Shelly.GetStatus describe the state as it is, which may well be the state it has been in for hours.
     /// </summary>
     private static bool IsSnapshot(ShellyWS message) => !string.Equals(message.Method, "NotifyStatus", StringComparison.OrdinalIgnoreCase);
+
+    public async Task ReportPolledStatus(ShellyDeviceCacheItem device, Params status)
+    {
+        var message = new ShellyWS { Src = device.ShellyId, Params = status };
+        device.Record(message, null, null);
+        await WebsocketStateInput(message, device, snapshot: true);
+    }
 
     /// <summary>
     /// Turns a status into events. A NotifyStatus carries only what changed, so every value may be missing - missing
@@ -604,6 +618,10 @@ public class ShellyService(ShellyFactory shellyFactory, WebsocketCache cache, IS
         if (target is null)
         {
             await SendTiltCommand(shelly, evnt.NumericValue);
+        }
+        else if (shelly.IsGen1)
+        {
+            await gen1.SwitchRelay(shelly, target.ShellyId, evnt.NumericValue != 0);
         }
         else if (shelly.IsCover)
         {
