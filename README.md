@@ -10,7 +10,7 @@ Smart home devices usually work well on their own, but every brand comes with it
 
 Conectify sits above all of that. Whatever a device is, it shows up as a set of sensors and actuators. A sensor reports something: a temperature, whether a window is open, how much power the washing machine draws. An actuator is something you can control: a light, a socket, a blind. Once a device is connected, it looks and behaves like everything else in the system, no matter who made it.
 
-You use Conectify through a web app that works on a phone as well as on a computer. On Android you can also put selected values and switches on the home screen as widgets. All data stays in your own database at home. When the internet goes down, everything keeps working except the parts that need the internet by nature, like the weather forecast or SmartThings.
+You use Conectify through a web app that works on a phone as well as on a computer. On Android you can also put selected values and switches on the home screen as widgets. All data stays in your own database at home. When the internet goes down, everything keeps working except the parts that need the internet by nature, like the weather forecast.
 
 ## Highlights
 
@@ -29,7 +29,7 @@ You use Conectify through a web app that works on a phone as well as on a comput
 
 At the center is the Conectify server. Every device and every service keeps a connection open to it, and everything that happens in the house travels through it as a small message called an event. A thermometer sends an event with a new temperature. When you press a switch in the app, the app sends an event addressed to that switch. The server stores every event in the database and passes it on to whoever is interested in it.
 
-Around the server there are small independent services, each doing one job. Some of them connect a family of devices: the Shelly service talks to Shelly relays, the MQTT service to Zigbee devices through zigbee2mqtt, the SmartThings service to the Samsung cloud. Others bring information from outside (weather, air quality, presence at home) or do something with the events (automations, push notifications, history for the charts). Each service registers itself on the server as a device with its own sensors and actuators, so the rest of the system never needs to know where a value came from. A new integration means a new service. The server stays the same.
+Around the server there are small independent services, each doing one job. Some of them connect a family of devices: the Shelly service talks to Shelly relays, the MQTT service to Zigbee devices through zigbee2mqtt, the SmartThings service to Samsung air conditioners on the home network. Others bring information from outside (weather, air quality, presence at home) or do something with the events (automations, push notifications, history for the charts). Each service registers itself on the server as a device with its own sensors and actuators, so the rest of the system never needs to know where a value came from. A new integration means a new service. The server stays the same.
 
 Self-made devices run firmware built on the Conectify ESP library. The library takes care of the boring parts: Wi-Fi, registration on the server, keeping the connection alive, the setup web page, storing the configuration and firmware updates. The program for a particular board only describes its sensors and actuators and reads the hardware.
 
@@ -48,7 +48,7 @@ The rest of this document is for people who want to run, change or extend Conect
   Shelly devices ---- websocket ---> Shelly service -----------+
   Shelly Gen1 <------ HTTP poll ---> (same service)            |
   Zigbee -> zigbee2mqtt --- MQTT --> MQTTTasker ---------------+
-  SmartThings cloud <--- REST ---> SmartThings service --------+   websocket: events
+  Samsung AC <---- CoAP-DTLS ----> SmartThings service --------+   websocket: events
   Weather, AQIScraper, OccupancyCheck -------------------------+   REST: registration
   Automatization, Pushover, History, Android ------------------+
                                                                |
@@ -183,7 +183,7 @@ A service uses the websocket only when it needs live events. Services.UI and Ser
 | Automatization | `Services/Conectify.Services.Automatization` | yes | The rule engine, see below. Has its own database context and migrations. |
 | Shelly | `Services/Conectify.Services.Shelly` | yes | Shelly devices (Gen2 and newer) connect to its `/ws` endpoint through their outbound websocket setting. Maps switches, covers including tilt, power metering and detached inputs to sensors and actuators. Models with a mapping: 1 Gen3, 1PM Pro, 2PM Gen3, PM Gen3, Pro 3, 3EM, i4. Gen1 devices have no outbound websocket: they are added by address on the service's page and polled over HTTP every 5 s. Their action URLs (Output switched ON / OFF) can point at `/api/gen1/changed`, so that a change made on the device shows up at once. Gen1 models with a mapping: Plug, Plug S, Plug US, Plug E. Restricted login on the device has to be off. |
 | MQTTTasker | `Services/Conectify.Services.MQTTTasker` | yes | Subscribes to `zigbee2mqtt/#`, registers the Zigbee devices the bridge reports and sends their readings as sensor values. So far it decodes contact (door and window) sensors. |
-| SmartThings | `Services/Conectify.Services.SmartThings` | yes | Pulls temperature, humidity and switch state from the SmartThings API and switches SmartThings switches. Needs an OAuth token with the `x:devices:*` scope. |
+| SmartThings | `Services/Conectify.Services.SmartThings` | yes | Controls Samsung air conditioners over CoAP-DTLS on the home network, without the SmartThings cloud: power and target temperature, plus room temperature, mode and humidity as sensors. Units are added by address on the service's page. Needs a client certificate, minted once; see the service's README. |
 | Weather | `Services/Conectify.Services.Weather` | yes | Forecast from Open-Meteo, weather warnings from MeteoAlarm (Czech feed, region configurable), day and night from a local sunrise/sunset calculation. |
 | AQIScraper | `Services/Conectify.Services.AQIScraper` | yes | Outdoor air quality index from the Czech Hydrometeorological Institute (CHMI). |
 | Pushover | `Services/Conectify.Services.Pushover` | yes | Sends events addressed to its actuator as Pushover notifications. |

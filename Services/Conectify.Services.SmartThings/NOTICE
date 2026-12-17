@@ -1,0 +1,16 @@
+The local air-conditioner control in this service (the Local/ folder) is a C#
+reimplementation based on two third-party open-source projects (both MIT
+licensed, neither affiliated with or endorsed by Samsung):
+
+- smartthings-local  (https://github.com/QuiteYellow/SmartThings-Local)
+  How the units speak CoAP over DTLS: the max_fragment_length extension, the
+  Block2 size primer, write pacing, OBSERVE handling and secure-port probing.
+  Its setup_cert.py is still the tool that mints the client certificate; no
+  code of it is included here.
+
+- localthings  (https://github.com/mbillow/localthings)
+  The air-conditioner OCF resource layout, field names and write shapes that
+  Local/AirConditioner.cs reimplements, including its humidity reading.
+
+These projects are community protocol-research work. Local control is only
+available for the firmware families they support; see their documentation.
